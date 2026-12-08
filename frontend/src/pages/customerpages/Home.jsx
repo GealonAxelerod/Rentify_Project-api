@@ -3,7 +3,6 @@ import { Camera, Gamepad2, House, LayoutGrid, MapPin, Shirt, Smartphone, Trendin
 import { useNavigate } from 'react-router-dom';
 import ItemCard from '../../components/ItemCard';
 import MarketplaceHero from '../../components/MarketplaceHero';
-import { categories } from '../../data/mockData';
 import { useApp } from '../../contexts/AppContext';
 
 const CATEGORY_ICONS = {
@@ -19,7 +18,9 @@ const CATEGORY_ICONS = {
 
 export default function Home() {
   const navigate = useNavigate();
-  const { items, user, rentals } = useApp();
+  // Live category list: real backend names when they exist, built-in keys
+  // otherwise — the strip always matches what item.category can hold.
+  const { items, user, rentals, categories } = useApp();
   const [activeCat, setActiveCat] = useState('all');
   const [location, setLocation] = useState('San Francisco, CA');
   const [editingLocation, setEditingLocation] = useState(false);
@@ -81,7 +82,9 @@ export default function Home() {
 
       <div className="home-category-strip" role="group" aria-label="Rental categories">
         {categories.map(cat => {
-          const Icon = CATEGORY_ICONS[cat.id];
+          // Real category names that have no dedicated icon fall back to the
+          // grid glyph instead of crashing the strip.
+          const Icon = CATEGORY_ICONS[cat.id] || LayoutGrid;
           const selected = activeCat === cat.id;
           return (
             <button

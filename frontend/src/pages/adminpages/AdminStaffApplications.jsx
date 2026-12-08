@@ -8,11 +8,10 @@ import {
   Mail,
   KeyRound,
   SendHorizonal,
-  FileText,
-  Copy,
-  Check,
 } from 'lucide-react'
-import { getAdminStaffApplications, reviewStaffApplication } from '../../lib/staffApplications'
+import { apiFetch } from '../../lib/api'
+import { getApiErrorMessage } from '../../lib/apiErrors'
+import { useAdmin } from '../../contexts/AdminContext'
 import { useApp } from '../../contexts/AppContext'
 import RentifyModal from '../../components/RentifyModal'
 import './AdminRentalRequests.css'
@@ -36,39 +35,38 @@ const STATUS_TABS = [
 
 export default function AdminStaffApplications() {
   const { addNotification } = useApp()
+  const { admin } = useAdmin()
   const [applications, setApplications] = useState([])
+  const [loading, setLoading]           = useState(true)
   const [activeTab, setActiveTab]       = useState('pending')
   const [updating, setUpdating]         = useState(null)
   const [error, setError]              = useState('')
   const [codeSentApplication, setCodeSentApplication] = useState(null)
-  const [emailView, setEmailView]       = useState(null)
-  const [copied, setCopied]             = useState(false)
 
-  const loadApplications = useCallback(() => {
+  const loadApplications = useCallback(async () => {
+    setLoading(true)
     setError('')
     try {
-      setApplications(getAdminStaffApplications())
+      const res = await apiFetch('/api/admin/staff-applications')
+      if (!res.ok) throw new Error(await getApiErrorMessage(res, 'Could not load staff applications'))
+      const rows = await res.json()
+      // Normalize backend entity fields to the shape the card renders.
+      setApplications((Array.isArray(rows) ? rows : []).map(row => ({
+        id:         row.applicationId,
+        name:       row.applicantFullName,
+        email:      row.applicantEmail,
+        status:     (row.status || 'pending').toLowerCase(),
+        createdAt:  row.createdAt,
+        reviewedAt: row.reviewedAt,
+      })))
     } catch (err) {
       setError(err.message || 'Could not load staff applications')
+    } finally {
+      setLoading(false)
     }
   }, [])
 
   useEffect(() => { loadApplications() }, [loadApplications])
-
-  // Live updates: cross-tab storage events + same-tab writes from the
-  // sign-up form's staff application flow.
-  useEffect(() => {
-    const handleStorage = event => {
-      if (event.key === 'rentify_demo_staff_applications') loadApplications()
-    }
-    const handleUpdated = () => loadApplications()
-    window.addEventListener('storage', handleStorage)
-    window.addEventListener('rentify:staff-applications-updated', handleUpdated)
-    return () => {
-      window.removeEventListener('storage', handleStorage)
-      window.removeEventListener('rentify:staff-applications-updated', handleUpdated)
-    }
-  }, [loadApplications])
 
   const counts = useMemo(() => ({
     pending:  applications.filter(a => a.status === 'pending').length,
@@ -79,51 +77,59 @@ export default function AdminStaffApplications() {
   const visible = applications.filter(a => a.status === activeTab)
   const activeTabDef = STATUS_TABS.find(tab => tab.key === activeTab)
 
-  function approveApplication(application) {
+  async function reviewApplication(application, decision) {
+    if (!admin?.id) {
+      setError('Sign in as an admin to review applications.')
+      return
+    }
     setUpdating(application.id)
     setError('')
     try {
-      const updated = reviewStaffApplication(application.id, 'approved')
-      loadApplications()
-      setCodeSentApplication(updated)
-      addNotification({
-        type: 'staff_application_approved',
-        customerId: updated.email,
-        title: 'Staff application approved',
-        message: `A staff code was issued to ${updated.name} (${updated.email}). They can now sign in on the shared login form.`,
+      const csrf = await apiFetch('/api/auth/csrf')
+      const { token } = await csrf.json()
+      const res = await apiFetch(`/api/admin/staff-applications/${encodeURIComponent(application.id)}/review`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json', 'X-CSRF-TOKEN': token },
+        body: JSON.stringify({ Decision: decision, AdminUserId: admin.id }),
       })
+      if (!res.ok) throw new Error(await getApiErrorMessage(res, 'Unable to update this application'))
+      const data = await res.json()
+      await loadApplications()
+      if (decision === 'approved') {
+        setCodeSentApplication({ email: application.email, name: application.name, message: data.message || '' })
+      } else {
+        addNotification({
+          type: 'staff_application_rejected',
+          customerId: application.email,
+          title: 'Staff application rejected',
+          message: `The staff application from ${application.name} (${application.email}) was rejected.`,
+        })
+      }
     } catch (err) {
-      setError(err.message || 'Unable to approve this application')
+      setError(err.message || 'Unable to update this application')
     } finally {
       setUpdating(null)
     }
   }
 
-  function rejectApplication(application) {
+  async function reissueCode(application) {
     setUpdating(application.id)
     setError('')
     try {
-      const updated = reviewStaffApplication(application.id, 'rejected')
-      loadApplications()
-      addNotification({
-        type: 'staff_application_rejected',
-        customerId: updated.email,
-        title: updated.customerNotification.title,
-        message: updated.customerNotification.message,
+      const csrf = await apiFetch('/api/auth/csrf')
+      const { token } = await csrf.json()
+      const res = await apiFetch(`/api/admin/staff-applications/${encodeURIComponent(application.id)}/reissue-code`, {
+        method: 'POST',
+        headers: { 'X-CSRF-TOKEN': token },
       })
+      if (!res.ok) throw new Error(await getApiErrorMessage(res, 'Unable to reissue staff code'))
+      const data = await res.json()
+      setCodeSentApplication({ email: application.email, name: application.name, message: data.message || '' })
     } catch (err) {
-      setError(err.message || 'Unable to reject this application')
+      setError(err.message || 'Unable to reissue staff code')
     } finally {
       setUpdating(null)
     }
-  }
-
-  async function copyCode(code) {
-    try {
-      await navigator.clipboard.writeText(code)
-      setCopied(true)
-      setTimeout(() => setCopied(false), 1600)
-    } catch { /* clipboard unavailable — the code stays visible to read */ }
   }
 
   return (
@@ -168,7 +174,7 @@ export default function AdminStaffApplications() {
         <div className="rr-card-header">
           <div>
             <h2 className="rr-card-title">Staff Applications</h2>
-            <p className="rr-card-subtitle">Approve to issue a staff code, or reject the application.</p>
+            <p className="rr-card-subtitle">Approve to create the staff account and email its code, or reject the application.</p>
           </div>
         </div>
 
@@ -187,10 +193,12 @@ export default function AdminStaffApplications() {
           ))}
         </div>
 
+        {loading && <div className="rr-empty" style={{ padding: '40px 0' }}><RefreshCw size={28} style={{ animation: 'spin 1s linear infinite' }} /></div>}
+
         {error && <div className="auth-error" style={{ margin: '12px 20px' }} role="alert">{error}</div>}
 
         <div className="rr-list">
-          {visible.length === 0 ? (
+          {!loading && visible.length === 0 ? (
             <div className="rr-empty">
               <CheckCircle2 size={36} color="#CBD5E1" />
               <p>No {activeTabDef ? activeTabDef.label.toLowerCase() : ''} applications</p>
@@ -210,7 +218,7 @@ export default function AdminStaffApplications() {
                   </div>
                 </div>
                 <div className="rr-meta-right">
-                  <span className="rr-time-ago">Applied {formatDate(application.createdAt)}</span>
+                  <span className="rr-time-ago">Reviewed {formatDate(application.reviewedAt) || '—'}</span>
                   <span className={`rr-status-badge rr-status-${activeTabDef.badge}`}>
                     {activeTabDef.label}
                   </span>
@@ -226,7 +234,7 @@ export default function AdminStaffApplications() {
                 {application.status === 'approved' && (
                   <span className="rr-chip rr-chip-blue">
                     <KeyRound size={12} />
-                    Code issued
+                    Code emailed
                   </span>
                 )}
               </div>
@@ -235,12 +243,12 @@ export default function AdminStaffApplications() {
               {application.status === 'pending' && (
                 <div className="rr-actions">
                   <button className="rr-btn-decline" disabled={updating === application.id}
-                    onClick={() => rejectApplication(application)}>
+                    onClick={() => reviewApplication(application, 'rejected')}>
                     <XCircle size={14} />
                     {updating === application.id ? 'Updating…' : 'Reject'}
                   </button>
                   <button className="rr-btn-approve" disabled={updating === application.id}
-                    onClick={() => approveApplication(application)}>
+                    onClick={() => reviewApplication(application, 'approved')}>
                     <CheckCircle2 size={14} />
                     {updating === application.id ? 'Updating…' : 'Approve'}
                   </button>
@@ -249,11 +257,16 @@ export default function AdminStaffApplications() {
               {application.status === 'approved' && (
                 <div className="rr-actions">
                   <span className="rr-accepted-note">
-                    <CheckCircle2 size={14} color="#059669" /> Staff code issued
+                    <CheckCircle2 size={14} color="#059669" /> Staff account created — code emailed to applicant
                   </span>
-                  <button className="rr-app-view-email"
-                    onClick={() => { setEmailView(application); setCopied(false) }}>
-                    <Mail size={14} /> View approval email
+                  <button
+                    className="rr-filter-btn"
+                    disabled={updating === application.id}
+                    onClick={() => reissueCode(application)}
+                    style={{ fontSize: '0.8rem', padding: '4px 10px' }}
+                  >
+                    <SendHorizonal size={13} />
+                    {updating === application.id ? 'Sending…' : 'Re-send email'}
                   </button>
                 </div>
               )}
@@ -273,56 +286,22 @@ export default function AdminStaffApplications() {
       {/* "Staff Code Sent!" confirmation after approving */}
       {codeSentApplication && (
         <RentifyModal
-          title="Staff Code Sent!"
-          subtitle="Approval email delivered"
+          title="Staff Account Created!"
+          subtitle="Approval complete"
           icon={SendHorizonal}
           onClose={() => setCodeSentApplication(null)}
-          closeLabel="Close code confirmation"
+          closeLabel="Close approval confirmation"
         >
           <div className="rr-app-code-panel">
             <p>
-              A unique staff code has been sent to <strong>{codeSentApplication.email}</strong>.
-              The applicant can now log in using the shared login form.
+              The staff account for <strong>{codeSentApplication.name}</strong> was created and
+              its staff code was emailed to <strong>{codeSentApplication.email}</strong>.
             </p>
-            <div className="rr-app-code-box">
-              <span className="rr-app-code-label"><KeyRound size={14} /> Staff code</span>
-              <strong className="rr-app-code-value">{codeSentApplication.code}</strong>
-            </div>
-            <button
-              className="rr-app-view-email"
-              onClick={() => { setEmailView(codeSentApplication); setCodeSentApplication(null); setCopied(false) }}
-            >
-              <FileText size={14} /> View approval email
-            </button>
-          </div>
-        </RentifyModal>
-      )}
-
-      {/* Viewable approval-email artifact */}
-      {emailView && emailView.approvalEmail && (
-        <RentifyModal
-          title="Approval Email"
-          subtitle={emailView.approvalEmail.subject}
-          icon={FileText}
-          onClose={() => setEmailView(null)}
-          closeLabel="Close email preview"
-          maxWidth="520px"
-        >
-          <div className="rr-app-email">
-            <div className="rr-app-email-meta">
-              <p><span>From</span>{emailView.approvalEmail.from}</p>
-              <p><span>To</span>{emailView.approvalEmail.to}</p>
-              <p><span>Sent</span>{formatDate(emailView.approvalEmail.sentAt)}</p>
-            </div>
-            <div className="rr-app-email-code">
-              <KeyRound size={15} aria-hidden="true" />
-              <strong>{emailView.code}</strong>
-              <button type="button" className="rr-app-email-copy" onClick={() => copyCode(emailView.code)}>
-                {copied ? <Check size={14} /> : <Copy size={14} />}
-                {copied ? 'Copied' : 'Copy code'}
-              </button>
-            </div>
-            <pre className="rr-app-email-body">{emailView.approvalEmail.body}</pre>
+            <p>
+              They can now sign in on the shared sign-in form using their email, password, and
+              the staff code from the email.
+            </p>
+            {codeSentApplication.message && <p className="staff-code-note">{codeSentApplication.message}</p>}
           </div>
         </RentifyModal>
       )}

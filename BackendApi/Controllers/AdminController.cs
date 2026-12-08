@@ -53,6 +53,36 @@ public class AdminController : ControllerBase
         return Ok(result);
     }
 
+    /// <summary>
+    /// Re-generate and re-email a staff code for an approved application whose code email failed or was lost.
+    /// Inactivates the previous code automatically.
+    /// </summary>
+    [HttpPost("staff-applications/{id}/reissue-code")]
+    public async Task<IActionResult> ReissueStaffCode(int id)
+    {
+        var result = await _adminService.ReissueStaffCodeForApplicationAsync(id);
+        if (result.Message.Contains("not found"))
+            return NotFound(result);
+        if (result.Message.Contains("Only approved"))
+            return BadRequest(result);
+        return Ok(result);
+    }
+
+    /// <summary>
+    /// Reset a staff member's code by StaffId and email it to their registered Gmail.
+    /// Only available for staff accounts created via the staff-application flow (linked ApplicationId).
+    /// </summary>
+    [HttpPost("staff/{staffId}/reset-code")]
+    public async Task<IActionResult> ResetStaffCode(int staffId)
+    {
+        var result = await _adminService.ResetStaffCodeAsync(staffId);
+        if (result.Message.Contains("not found") || result.Message.Contains("Invalid staff ID"))
+            return NotFound(result);
+        if (result.Message.Contains("not a staff account") || result.Message.Contains("not linked"))
+            return BadRequest(result);
+        return Ok(result);
+    }
+
     // ── Staff account creation ───────────────────────────────────────────
 
     /// <summary>

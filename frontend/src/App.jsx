@@ -9,8 +9,6 @@ import ErrorBoundary from './components/ErrorBoundary'
 import LoadingScreen from './components/LoadingScreen'
 import Landing from './pages/customerpages/Landing'
 import RentalAssistant from './components/RentalAssistant'
-// DevToggle is only used in dev; Vite dead-code-eliminates this import in prod builds.
-const DevToggle = import.meta.env.DEV ? lazy(() => import('./pages/DevToggle.jsx')) : null
 
 // Admin
 const AdminLogin = lazy(() => import('./pages/adminpages/AdminLogin'))
@@ -18,6 +16,7 @@ const AdminLayout = lazy(() => import('./components/AdminLayout'))
 const AdminOverview = lazy(() => import('./pages/adminpages/AdminOverview'))
 const AdminRentalRequests = lazy(() => import('./pages/adminpages/AdminRentalRequests'))
 const AdminStaffApplications = lazy(() => import('./pages/adminpages/AdminStaffApplications'))
+const AdminStaff = lazy(() => import('./pages/adminpages/AdminStaff'))
 const AdminEarnings = lazy(() => import('./pages/adminpages/AdminEarnings'))
 const AdminReviews = lazy(() => import('./pages/adminpages/AdminReviews'))
 const AdminNotifications = lazy(() => import('./pages/adminpages/AdminNotifications'))
@@ -439,6 +438,7 @@ export default function App() {
         <Route path="/admin" element={<AdminLayout />}>
           <Route index element={<AdminOverview />} />
           <Route path="applications" element={<AdminStaffApplications />} />
+          <Route path="staff" element={<AdminStaff />} />
           <Route path="customers" element={<Customers />} />
           <Route path="earnings" element={<AdminEarnings />} />
           <Route path="analytics" element={<Reports />} />
@@ -460,9 +460,6 @@ export default function App() {
           <Route path="profile" element={<StaffProfile />} />
         </Route>
         <Route path="*" element={<Navigate to="/" replace />} />
-        {import.meta.env.DEV && (
-          <Route path="/dev" element={<DevToggle />} />
-        )}
       </Routes>
     </Suspense>
     </ErrorBoundary>

@@ -152,6 +152,114 @@ public class AuthService : IAuthService
         return new RegisterResponse { Message = "Your account has been deactivated." };
     }
 
+    /// <summary>
+    /// Partial profile update from the settings pages. A null/blank field in the
+    /// request means "not provided" and the stored value is left untouched:
+    ///   • customer  — name splits into Customer.FirstName/LastName, phone → Customer.Phone
+    ///   • admin/staff (no Customer row) — name becomes the User display name (UserName)
+    ///   • everyone  — email → User.Email (duplicate-guarded), username → User.UserName
+    /// </summary>
+    public async Task<ProfileResponse> UpdateProfileAsync(int userId, ProfileUpdateRequest request)
+    {
+        var user = await _context.Users.FirstOrDefaultAsync(u => u.UserId == userId);
+        if (user == null)
+            return new ProfileResponse { Message = "User not found." };
+
+        // Email — only change when a non-blank value is provided, and never
+        // take an address that belongs to another account.
+        if (!string.IsNullOrWhiteSpace(request.Email))
+        {
+            var newEmail = request.Email.Trim();
+            if (newEmail != user.Email &&
+                await _context.Users.AnyAsync(u => u.Email == newEmail && u.UserId != userId))
+                return new ProfileResponse { Message = "Email already in use." };
+            user.Email = newEmail;
+        }
+
+        var customer = await _context.Customers.FirstOrDefaultAsync(c => c.CustomerId == userId);
+
+        if (!string.IsNullOrWhiteSpace(request.Name))
+        {
+            var name = request.Name.Trim();
+            if (customer != null)
+            {
+                // Split at the first space, same rule as the frontend register flow.
+                var separatorIndex = name.IndexOf(' ');
+                customer.FirstName = separatorIndex > 0 ? name.Substring(0, separatorIndex) : name;
+                customer.LastName = separatorIndex > 0 ? name.Substring(separatorIndex + 1).Trim() : string.Empty;
+            }
+            else
+            {
+                // Admin/staff accounts have no Customer row — the display name
+                // lives on the user itself.
+                user.UserName = name;
+            }
+        }
+
+        // A blank phone clears it; a missing phone leaves it alone.
+        if (customer != null && request.Phone is not null)
+            customer.Phone = request.Phone.Trim();
+
+        // The @handle wins over the name-derived display name when both arrive.
+        if (!string.IsNullOrWhiteSpace(request.UserName))
+            user.UserName = request.UserName.Trim();
+
+        await _context.ActivityLogs.AddAsync(new ActivityLog
+        {
+            UserId = userId,
+            Action = "ProfileUpdate",
+            EntityType = "User",
+            EntityId = userId,
+            OccurredAt = DateTime.UtcNow
+        });
+        await _context.SaveChangesAsync();
+
+        return new ProfileResponse { Message = "Profile updated successfully." };
+    }
+
+    /// <summary>
+    /// Read the caller's profile straight from the database (User + Customer rows),
+    /// so a token-issuing sign-in can rebuild its session user from stored data rather
+    /// than from the JWT claims. The frontend uses this right after /api/auth/login
+    /// to build { id, email, name, phone, username, role }.
+    /// </summary>
+    public async Task<UserProfileResponse> GetProfileAsync(int userId)
+    {
+        var user = await _context.Users.FirstOrDefaultAsync(u => u.UserId == userId);
+        if (user == null)
+        {
+            throw new InvalidOperationException("User not found.");
+        }
+
+        var customer = await _context.Customers.FirstOrDefaultAsync(c => c.CustomerId == userId);
+
+        // Customers carry a display name on the Customer row; staff/admin have no
+        // Customer row and fall back to the User's @handle.
+        var displayName = customer != null
+            ? string.Join(' ', customer.FirstName, customer.LastName).Trim()
+            : user.UserName;
+
+        var role = user.LoginType switch
+        {
+            "Admin" => "Admin",
+            "Staff" => "Staff",
+            _ => "User"
+        };
+
+        return new UserProfileResponse
+        {
+            UserId = user.UserId,
+            Email = user.Email,
+            FirstName = customer?.FirstName,
+            LastName = customer?.LastName,
+            Name = displayName,
+            Phone = customer?.Phone,
+            Username = user.UserName,
+            LoginType = user.LoginType,
+            Role = role
+        };
+    }
+
     // ── Registration ─────────────────────────────────────────────────────
 
     public async Task<RegisterResponse> RegisterAsync(RegisterRequest request)

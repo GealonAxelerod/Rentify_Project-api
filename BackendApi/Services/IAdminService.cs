@@ -9,6 +9,8 @@ public interface IAdminService
     Task<IEnumerable<StaffApplication>> GetPendingApplicationsAsync();
     Task<IEnumerable<StaffApplication>> GetAllApplicationsAsync();
     Task<RegisterResponse> ReviewApplicationAsync(int applicationId, ReviewStaffApplicationRequest request);
+    Task<RegisterResponse> ReissueStaffCodeForApplicationAsync(int applicationId);
+    Task<RegisterResponse> ResetStaffCodeAsync(int staffId);
     Task<RegisterResponse> CreateStaffAccountAsync(CreateStaffAccountRequest request);
     Task<IEnumerable<object>> GetAllStaffAsync();
     Task<IEnumerable<Notification>> GetAdminNotificationsAsync();

@@ -1,6 +1,6 @@
 import { createContext, useContext, useState } from 'react'
 import PropTypes from 'prop-types'
-import { apiFetch } from '../lib/api'
+import { apiFetch, isDemoMode } from '../lib/api'
 
 const AdminContext = createContext(null)
 
@@ -42,7 +42,34 @@ export function AdminProvider({ children }) {
 
     if (!response.ok) throw new Error(data.error || data.message || 'Unauthorized');
 
-    const adminUser = data.Admin ?? data.admin;
+    let adminUser;
+    if (isDemoMode) {
+      // Demo mock returns { Admin: { id, name, email, role: 'admin' } }.
+      adminUser = data.Admin ?? data.admin;
+    } else {
+      // Real admin-login issues only { message, token, expiresAt } — no user
+      // object — so rebuild the admin identity from the database via /me with
+      // the fresh token, then hand that JWT to the shared access-token slot the
+      // admin pages' apiFetch calls authenticate through.
+      const meResponse = await apiFetch('/api/auth/me', {
+        headers: { Authorization: `Bearer ${data.token}` },
+      });
+      if (!meResponse.ok) throw new Error(data.error || data.message || 'Unauthorized');
+      const me = await meResponse.json();
+      adminUser = {
+        id: me.userId,
+        name: me.name || me.username,
+        email: me.email,
+        role: me.role === 'Admin' ? 'admin' : me.role,
+      };
+      if (data.token) {
+        sessionStorage.setItem('rentify_access_token', data.token);
+      }
+      if (data.expiresAt) {
+        sessionStorage.setItem('rentify_token_expiry', data.expiresAt);
+      }
+    }
+
     if (!adminUser || adminUser.role !== 'admin') {
       throw new Error('Access denied: not an admin');
     }
@@ -52,6 +79,10 @@ export function AdminProvider({ children }) {
 
   const adminLogout = () => {
     sessionStorage.removeItem(STORAGE_KEY)
+    // Wipe the admin JWT from the shared access-token slot so a logged-out
+    // admin tab never keeps authenticating API calls.
+    sessionStorage.removeItem('rentify_access_token')
+    sessionStorage.removeItem('rentify_token_expiry')
     setAdmin(null)
   }
 

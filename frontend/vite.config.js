@@ -12,6 +12,14 @@ export default defineConfig({
         changeOrigin: true,
         secure: false,
       },
+      // Listing image uploads are stored on the backend's web root
+      // (wwwroot/uploads/listings/...) and served by it — forward the
+      // absolute /uploads paths so the dev storefront can render them.
+      '/uploads': {
+        target: 'http://localhost:5285',
+        changeOrigin: true,
+        secure: false,
+      },
     },
   },
   preview: {
@@ -20,6 +28,11 @@ export default defineConfig({
     strictPort: true,
     proxy: {
       '/api': {
+        target: 'http://localhost:5285',
+        changeOrigin: true,
+        secure: false,
+      },
+      '/uploads': {
         target: 'http://localhost:5285',
         changeOrigin: true,
         secure: false,

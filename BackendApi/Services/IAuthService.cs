@@ -14,6 +14,8 @@ public interface IAuthService
     // ── Account management ──────────────────────────────────────────────
     Task<RegisterResponse> ChangePasswordAsync(int userId, ChangePasswordRequest request);
     Task<RegisterResponse> DeleteAccountAsync(int userId, DeleteAccountRequest request);
+    Task<ProfileResponse> UpdateProfileAsync(int userId, ProfileUpdateRequest request);
+    Task<UserProfileResponse> GetProfileAsync(int userId);
 
     // ── Registration ─────────────────────────────────────────────────────
     Task<RegisterResponse> RegisterAsync(RegisterRequest request);

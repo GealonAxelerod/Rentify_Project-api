@@ -2,8 +2,7 @@ import { useState, useRef, useEffect } from 'react'
 import { Eye, EyeOff, KeyRound, LockKeyhole, Mail, SendHorizonal, ShieldCheck, UserRound, UserPlus, LogIn } from 'lucide-react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { useApp } from '../../contexts/AppContext'
-import { getDemoStaffUser } from '../../lib/api'
-import { createStaffApplication } from '../../lib/staffApplications'
+import { apiFetch } from '../../lib/api'
 import RentifyModal from '../../components/RentifyModal'
 import AuthLayout from '../../components/AuthLayout'
 
@@ -40,9 +39,10 @@ export default function AuthPage() {
   const [accountRole, setAccountRole] = useState('customer')
   const [submittedApplication, setSubmittedApplication] = useState(null)
 
-  // Approved staff accounts share this sign-in form: when the entered email
-  // is a staff account, a hidden Staff code field pops up below the password.
-  const staffEmail = !isSignUp ? getDemoStaffUser(email) : null
+  // Approved staff accounts share this sign-in form: an optional staff code
+  // field sits below the password. Entering a code routes sign-in through the
+  // staff endpoint; the code was emailed by the admin when the application
+  // was approved.
 
   // Animation plumbing
   const containerRef = useRef(null)
@@ -57,8 +57,9 @@ export default function AuthPage() {
     setError('')
     setIsSubmitting(true)
     try {
-      if (staffEmail) {
-        await loginStaff({ email: email.trim(), password, staffCode, remember })
+      const isStaffSignin = staffCode.trim().length > 0
+      if (isStaffSignin) {
+        await loginStaff({ email: email.trim(), password, staffCode: staffCode.trim(), remember })
         navigate('/staff', { replace: true })
       } else {
         await login({ email: email.trim(), password, remember })
@@ -93,8 +94,22 @@ export default function AuthPage() {
     if (accountRole === 'staff') {
       setIsSubmitting(true)
       try {
-        const application = createStaffApplication({ name: name.trim(), email: email.trim() })
-        setSubmittedApplication(application)
+        // Real backend: creates a pending StaffApplication with the password
+        // pre-hashed; admin approval issues the staff code (emailed server-side).
+        const res = await apiFetch('/api/auth/register-staff', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            fullName: name.trim(),
+            email: email.trim(),
+            password,
+            confirmPassword,
+          }),
+        })
+        let data = {}
+        try { data = await res.json() } catch { /* empty body */ }
+        if (!res.ok) throw new Error(data.error || data.message || 'Unable to submit your staff application.')
+        setSubmittedApplication({ email: email.trim(), message: data.message || '' })
         resetSignUpFields()
       } catch (submitError) {
         setError(submitError.message || 'Unable to submit your staff application.')
@@ -234,28 +249,25 @@ export default function AuthPage() {
               </div>
             </div>
 
-            {staffEmail && (
-              <div className="auth-field staff-code-field" role="region" aria-label="Staff sign-in details">
-                <div className="staff-code-eyebrow">
-                  <KeyRound aria-hidden="true" />
-                  <span>Approved staff sign-in detected</span>
-                </div>
-                <label htmlFor="login-staff-code">Staff code</label>
-                <div className="auth-input-wrap">
-                  <input
-                    className="auth-input"
-                    id="login-staff-code"
-                    type="text"
-                    autoComplete="off"
-                    placeholder="Enter your staff code"
-                    value={staffCode}
-                    onChange={(event) => { setStaffCode(event.target.value); setError('') }}
-                    required
-                  />
-                </div>
-                <p className="staff-code-note">Enter the one-time code your admin sent to your customer email.</p>
+            <div className="auth-field staff-code-field" role="region" aria-label="Staff sign-in details">
+              <div className="staff-code-eyebrow">
+                <KeyRound aria-hidden="true" />
+                <span>Staff account?</span>
               </div>
-            )}
+              <label htmlFor="login-staff-code">Staff code (optional)</label>
+              <div className="auth-input-wrap">
+                <input
+                  className="auth-input"
+                  id="login-staff-code"
+                  type="text"
+                  autoComplete="off"
+                  placeholder="Enter your staff code if you have one"
+                  value={staffCode}
+                  onChange={(event) => { setStaffCode(event.target.value); setError('') }}
+                />
+              </div>
+              <p className="staff-code-note">Staff: enter the one-time code your admin emailed you after approving your application.</p>
+            </div>
 
             <div className="auth-options">
               <label className="auth-checkbox">

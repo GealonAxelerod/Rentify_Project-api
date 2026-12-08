@@ -2,7 +2,6 @@ import { useState } from 'react';
 import { Camera, Gamepad2, House, LayoutGrid, Shirt, SlidersHorizontal, Smartphone, Trophy, Wrench } from 'lucide-react';
 import { useSearchParams } from 'react-router-dom';
 import ItemCard from '../../components/ItemCard';
-import { categories } from '../../data/mockData';
 import { useApp } from '../../contexts/AppContext';
 import BackButton from '../../components/BackButton';
 import SearchBar from '../../components/SearchBar';
@@ -20,7 +19,9 @@ const CATEGORY_ICONS = {
 
 export default function Search() {
   const [searchParams] = useSearchParams();
-  const { items } = useApp();
+  // Live category list: real backend names when they exist, built-in keys
+  // otherwise — the strip always matches what item.category can hold.
+  const { items, categories } = useApp();
   const [query, setQuery] = useState(() => searchParams.get('q') || '');
   const [category, setCategory] = useState(() => searchParams.get('category') || 'all');
   const [sortBy, setSortBy] = useState('price');
@@ -104,7 +105,9 @@ export default function Search() {
       <div className="search-page-content">
         <div className="home-category-strip" role="group" aria-label="Rental categories">
           {categories.map(cat => {
-            const Icon = CATEGORY_ICONS[cat.id];
+            // Real category names that have no dedicated icon fall back to the
+            // grid glyph instead of crashing the strip.
+            const Icon = CATEGORY_ICONS[cat.id] || LayoutGrid;
             const selected = category === cat.id;
             return (
               <button

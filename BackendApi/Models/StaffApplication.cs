@@ -11,9 +11,10 @@ public class StaffApplication
 
     public int? ListingId { get; set; }
     public string? Type { get; set; }
-    public string? Status { get; set; }
+    public string? Status { get; set; } // "pending" | "approved" | "rejected"
     public int? ReviewedBy { get; set; }
     public DateTime? ReviewedAt { get; set; }
+    public DateTime? CreatedAt { get; set; } // First validated on submission
 
     // Staff self-registration fields — stored until admin approves
     public string ApplicantFullName { get; set; } = string.Empty;

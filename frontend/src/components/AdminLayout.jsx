@@ -14,6 +14,7 @@ import {
   Moon,
   Sun,
   Users,
+  Shield,
 } from 'lucide-react'
 import { useAdmin } from '../contexts/AdminContext'
 import { useApp } from '../contexts/AppContext'
@@ -32,6 +33,7 @@ const NAV_SECTIONS = [
     label: 'Accounts',
     items: [
       { to: '/admin/applications',   label: 'Applications',     Icon: ClipboardCheck },
+      { to: '/admin/staff',          label: 'Staff',            Icon: Shield },
       { to: '/admin/customers',      label: 'Customers',        Icon: Users },
     ],
   },

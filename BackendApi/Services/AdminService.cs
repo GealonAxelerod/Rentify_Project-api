@@ -136,6 +136,107 @@ public class AdminService : IAdminService
         }
     }
 
+    public async Task<RegisterResponse> ReissueStaffCodeForApplicationAsync(int applicationId)
+    {
+        var application = await _context.StaffApplications
+            .FirstOrDefaultAsync(a => a.ApplicationId == applicationId);
+        if (application == null || application.UserId == null)
+            return new RegisterResponse { Message = "Application not found." };
+
+        if (application.Status != "approved")
+            return new RegisterResponse { Message = "Only approved applications can have their code reissued." };
+
+        var staff = await _context.StaffMembers
+            .FirstOrDefaultAsync(s => s.StaffId == application.UserId);
+        if (staff == null)
+            return new RegisterResponse { Message = "Staff account for this application was not found." };
+
+        var staffUser = await _context.Users.FindAsync(application.UserId);
+        if (staffUser == null)
+            return new RegisterResponse { Message = "Staff user for this application was not found." };
+
+        // Regenerate + re-hash so the old code stops working immediately.
+        string plainStaffCode = GenerateStaffCode();
+        staff.StaffCodeHash = _passwordHasher.HashPassword(staffUser, plainStaffCode);
+        await _context.SaveChangesAsync();
+
+        try
+        {
+            await _emailService.SendStaffApprovalEmailAsync(
+                application.ApplicantEmail,
+                application.ApplicantFullName,
+                plainStaffCode);
+
+            return new RegisterResponse
+            {
+                Message = $"A new staff code was generated and emailed to {application.ApplicantEmail}. The previous code no longer works."
+            };
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex,
+                "Failed to re-send staff approval email to {Email}. A new code was generated (recover only from this log) = {StaffCode}.",
+                application.ApplicantEmail, plainStaffCode);
+
+            return new RegisterResponse
+            {
+                Message = "A new staff code was generated, but the email could not be sent. " +
+                          "The previous code no longer works — the new one is logged server-side. Check the Gmail SMTP settings and try again."
+            };
+        }
+    }
+
+    public async Task<RegisterResponse> ResetStaffCodeAsync(int staffId)
+    {
+        var staff = await _context.StaffMembers
+            .Include(s => s.User)
+            .FirstOrDefaultAsync(s => s.StaffId == staffId);
+
+        if (staff == null || staff.User == null)
+            return new RegisterResponse { Message = "Invalid staff ID or staff account not found." };
+
+        if (staff.User.LoginType != "Staff")
+            return new RegisterResponse { Message = "This account is not a staff account." };
+
+        // Reload the application to get the applicant's email for the reset email.
+        var application = await _context.StaffApplications
+            .AsNoTracking()
+            .FirstOrDefaultAsync(a => a.ApplicationId == staff.ApplicationId);
+
+        if (application == null)
+            return new RegisterResponse { Message = "Staff application not found for this staff account." };
+
+        // Generate and re-hash.
+        string plainStaffCode = GenerateStaffCode();
+        staff.StaffCodeHash = _passwordHasher.HashPassword(staff.User, plainStaffCode);
+        await _context.SaveChangesAsync();
+
+        try
+        {
+            await _emailService.SendStaffApprovalEmailAsync(
+                application.ApplicantEmail,
+                application.ApplicantFullName,
+                plainStaffCode);
+
+            return new RegisterResponse
+            {
+                Message = $"A new staff code has been reset and emailed to {application.ApplicantEmail}. The previous code no longer works."
+            };
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex,
+                "Failed to reset staff code email to {Email}. A new code was generated (recover only from this log) = {StaffCode}.",
+                application.ApplicantEmail, plainStaffCode);
+
+            return new RegisterResponse
+            {
+                Message = "A new staff code was generated, but the email could not be sent. " +
+                          "The previous code no longer works — the new one is logged server-side."
+            };
+        }
+    }
+
     // ── Staff account creation ──────────────────────────────────────────
 
     public async Task<RegisterResponse> CreateStaffAccountAsync(CreateStaffAccountRequest request)

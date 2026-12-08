@@ -165,17 +165,20 @@ public class AuthController : ControllerBase
         return Ok(new { message = "Logged out." });
     }
 
-    /// <summary>Get the currently authenticated user's info from the JWT token.</summary>
+    /// <summary>
+    /// The currently authenticated user's profile read from the database (User + Customer
+    /// rows), not just the JWT claims. The frontend calls this right after a token-issuing
+    /// sign-in (customer / staff / admin login all return only { message, token, expiresAt })
+    /// to rebuild its session user: name, phone and handle are the stored values.
+    /// </summary>
     [HttpGet("me")]
     [Authorize]
-    public IActionResult Me()
+    public async Task<IActionResult> Me()
     {
-        return Ok(new
-        {
-            userId    = User.FindFirst(JwtRegisteredClaimNames.Sub)?.Value,
-            email     = User.FindFirst(JwtRegisteredClaimNames.Email)?.Value,
-            loginType = User.FindFirst("login_type")?.Value
-        });
+        if (!int.TryParse(User.FindFirst(JwtRegisteredClaimNames.Sub)?.Value, out var userId))
+            return Unauthorized();
+        var profile = await _authService.GetProfileAsync(userId);
+        return Ok(profile);
     }
 
     // ── Account management (customer settings pages) ────────────────────
@@ -196,6 +199,23 @@ public class AuthController : ControllerBase
             return BadRequest(response);
         if (response.Message.Contains("not found", StringComparison.OrdinalIgnoreCase))
             return NotFound(response);
+        return Ok(response);
+    }
+
+    /// <summary>
+    /// Update the caller's profile (Personal Info / Settings pages). Partial
+    /// update — only the fields present in the body are written. Customer
+    /// name/phone land on the Customer row; email/handle land on the User row.
+    /// </summary>
+    [Authorize]
+    [HttpPut("profile")]
+    public async Task<ActionResult<ProfileResponse>> UpdateProfile([FromBody] ProfileUpdateRequest request)
+    {
+        if (!int.TryParse(User.FindFirst(JwtRegisteredClaimNames.Sub)?.Value, out var userId))
+            return Unauthorized();
+        var response = await _authService.UpdateProfileAsync(userId, request);
+        if (response.Message == "Email already in use.") return Conflict(response);
+        if (response.Message == "User not found.") return NotFound(response);
         return Ok(response);
     }
 

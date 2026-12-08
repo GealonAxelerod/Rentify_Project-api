@@ -1,6 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import PropTypes from 'prop-types';
-import { mockItems, mockNotifications, mockRentals } from '../data/mockData';
+import { categories as builtInCategories, mockItems, mockNotifications, mockRentals } from '../data/mockData';
 import { apiFetch, isDemoMode, readStoredArray } from '../lib/api';
 import { getApiErrorMessage } from '../lib/apiErrors';
 
@@ -85,6 +85,81 @@ const readStoredRentalUpdates = () => {
 };
 const readStoredCart = () => readStoredArray('rentify_cart');
 
+// Two-letter avatar initials, mirroring how the auth user builds its avatar.
+const toInitials = (name) =>
+  (name || '').split(' ').filter(Boolean).slice(0, 2).map(part => part[0].toUpperCase()).join('');
+
+// Clean inline placeholder so a listing with no uploaded photos renders a
+// neutral panel instead of a broken <img>. The backend only adds real
+// /uploads URLs after the owner uploads images for that listing.
+const PLACEHOLDER_IMAGE = 'data:image/svg+xml;utf8,' + encodeURIComponent(
+  '<svg xmlns="http://www.w3.org/2000/svg" width="640" height="420" viewBox="0 0 640 420">'
+  + '<rect width="640" height="420" fill="#d9d6cd"/>'
+  + '<circle cx="240" cy="150" r="44" fill="#b8b4a8"/>'
+  + '<path d="M60 380 L230 220 L330 320 L420 240 L580 380 Z" fill="#a9a599"/>'
+  + '</svg>'
+);
+
+// The backend serializes storefront rows with its own field names
+// (listingId / dailyRate / category / owner / images / rating / reviewCount /
+// reviewList ...). The storefront pages read the frontend shape
+// (id / price / image / category / rating / reviews / reviewList ...). This
+// turns one backend row into that shape. Rows already in the frontend shape
+// (demo/mock data, or anything without a `listingId`) pass through untouched.
+const normalizeListing = (row) => {
+  if (!row || typeof row !== 'object') return null;
+  if (row.listingId === undefined && row.id !== undefined) return row; // already normalized
+
+  // The backend ships image URLs as plain strings; the old raw-entity shape
+  // used {imageUrl} objects — accept both.
+  const images = Array.isArray(row.images) && row.images.length
+    ? row.images.map(img => (img && img.imageUrl ? img.imageUrl : img)).filter(Boolean)
+    : [];
+  const owner = row.owner || {};
+  // displayName is computed on the backend (customer first+last, then @handle,
+  // then email) so a staff/admin owner never shows up as a bare email.
+  const ownerName = owner.displayName || owner.userName || owner.email || '';
+  const status = (row.status || '').toLowerCase();
+  // Real backend statuses that mean "open for rental". Everything else (pending
+  // etc.) is shown but flagged unavailable so the storefront never offers it.
+  const available = status === 'active' || status === 'approved';
+  const categoryName = row.category?.categoryName;
+  // Contract: `reviews` stays a NUMBER (ItemCard prints it in "4.9 (28)");
+  // the individual entries ride along as `reviewList` for the detail page.
+  const reviewCount = Number(row.reviewCount) || 0;
+  const reviewList = Array.isArray(row.reviewList) ? row.reviewList : [];
+
+  return {
+    id: row.listingId,
+    title: row.title || 'Untitled listing',
+    // Lowercased so it matches the storefront filter keys (real category names).
+    category: categoryName ? String(categoryName).trim().toLowerCase() : '',
+    price: Number(row.dailyRate) || 0,
+    pricePeriod: 'day',
+    image: images[0] || row.imageUrl || PLACEHOLDER_IMAGE,
+    images,
+    owner: ownerName,
+    ownerAvatar: toInitials(ownerName) || undefined,
+    // PUBLISHED-review stats computed on the backend; null until the first
+    // review clears, so the card shows 0 (0) — then real numbers.
+    rating: row.rating != null ? Number(row.rating) : 0,
+    reviews: reviewCount,
+    reviewList: reviewList.map(entry => ({
+      author: entry.author || 'Renter',
+      date: entry.date
+        ? new Date(entry.date).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })
+        : '',
+      rating: Number(entry.rating) || 0,
+      text: entry.text || '',
+    })),
+    description: row.description || '',
+    features: Array.isArray(row.features) ? row.features : [],
+    available,
+    status: row.status,
+    createdAt: row.createdAt,
+  };
+};
+
 export function AppProvider({ children }) {
   const [isLoggedIn, setIsLoggedIn] = useState(() => Boolean(getStoredUser()) && isTokenValid());
   const [user, setUser] = useState(() => isTokenValid() ? parseStoredUser(getStoredUser()) : null);
@@ -99,6 +174,10 @@ export function AppProvider({ children }) {
   ]);
   const [notifications, setNotifications] = useState(isDemoMode ? mockNotifications : []);
   const [items, setItems] = useState(isDemoMode ? mockItems : []);
+  // Storefront filter chips. Starts as the built-in keys; when the backend has
+  // real category names they take over so a filter can never drift from the
+  // data it's matching against (item.category is the lowercased name).
+  const [categories, setCategories] = useState(builtInCategories);
   const [cart, setCart] = useState(readStoredCart);
   const [theme, setTheme] = useState(() => {
     const stored = localStorage.getItem('rentify_theme');
@@ -113,7 +192,10 @@ export function AppProvider({ children }) {
         if (!response.ok) {
           throw new Error(await getApiErrorMessage(response, 'Unable to load listings.'));
         }
-        return response.json();
+        const rows = await response.json();
+        // Backend rows are raw entities; normalize to the storefront shape and
+        // drop anything that isn't a usable object.
+        return (Array.isArray(rows) ? rows : []).map(normalizeListing).filter(Boolean);
       })
       .then(setItems)
       .catch(error => {
@@ -123,6 +205,38 @@ export function AppProvider({ children }) {
         }
         setItems([]);
         console.error('Unable to load listings from the API.', error);
+      });
+  }, []);
+
+  useEffect(() => {
+    apiFetch('/api/categories')
+      .then(async response => {
+        if (!response.ok) {
+          // No categories yet (or backend unreachable) — keep the built-in
+          // keys rather than showing an empty filter strip.
+          throw new Error(await getApiErrorMessage(response, 'Unable to load categories.'));
+        }
+        const rows = await response.json();
+        const list = (Array.isArray(rows) ? rows : [])
+          .map(row => {
+            const name = String(row?.categoryName ?? '').trim();
+            if (!name) return null;
+            const key = name.toLowerCase();
+            const label = name.charAt(0).toUpperCase() + name.slice(1);
+            // 'home' is a reserved built-in label ("Household"); skip it when
+            // a real category would just rename the built-in chip.
+            return { id: key, label };
+          })
+          .filter(Boolean);
+        if (list.length === 0) return;
+        // Merge: 'All' first, then real categories, then any built-in keys the
+        // backend does not have yet (so pre-existing filters keep working).
+        const realIds = new Set(list.map(entry => entry.id));
+        const builtIns = builtInCategories.filter(entry => entry.id !== 'all' && !realIds.has(entry.id));
+        setCategories([{ id: 'all', label: 'All' }, ...list, ...builtIns]);
+      })
+      .catch(error => {
+        if (!isDemoMode) console.error('Unable to load categories from the API.', error);
       });
   }, []);
 
@@ -143,25 +257,53 @@ export function AppProvider({ children }) {
     try { data = await response.json(); } catch { /* empty body */ }
     if (!response.ok) throw new Error(data.error || data.message || 'Unable to sign in.');
 
-    // Backend returns PascalCase { User, Token, ExpiresAt }; fall back to camelCase for demo mode
-    const resolvedUser = data.User ?? data.user;
-    const resolvedToken = data.Token ?? data.token;
-    const resolvedExpiry = data.ExpiresAt ?? data.expiresAt;
+    // The real backend issues only { message, token, expiresAt } — no user object —
+    // so rebuild the session user from the database via /me with the fresh token.
+    // Demo mode returns { user } and has no /me, so keep the local mock shape there.
+    const resolvedToken = data.token;
+    const resolvedExpiry = data.expiresAt;
+    const storage = remember ? localStorage : sessionStorage;
+    const otherStorage = remember ? sessionStorage : localStorage;
+
+    let resolvedUser;
+    if (isDemoMode) {
+      resolvedUser = data.user;
+    } else {
+      const meResponse = await apiFetch('/api/auth/me', {
+        headers: { Authorization: `Bearer ${resolvedToken}` },
+      });
+      if (!meResponse.ok) throw new Error('Unable to load your account details.');
+      const me = await meResponse.json();
+      // /login admits only customer accounts, so there is no role key — matching
+      // the demo mock, where a customer carries no role either.
+      resolvedUser = {
+        id: me.userId,
+        email: me.email,
+        name: me.name || me.username,
+        phone: me.phone,
+        username: me.username,
+        avatar: (me.email || '').slice(0, 2).toUpperCase(),
+      };
+    }
+
     setUser(resolvedUser);
     setIsLoggedIn(true);
     localStorage.removeItem('rentify_user');
     sessionStorage.removeItem('rentify_user');
-    (remember ? localStorage : sessionStorage).setItem('rentify_user', JSON.stringify(resolvedUser));
+    storage.setItem('rentify_user', JSON.stringify(resolvedUser));
 
-    // Store JWT and its expiry for authenticated requests and stale-session detection
+    // Store the JWT + expiry for authenticated requests and stale-session detection.
+    // Wipe the OTHER storage so a stale remembered token can never shadow this one.
     if (resolvedToken) {
-      (remember ? localStorage : sessionStorage).setItem('rentify_access_token', resolvedToken);
+      storage.setItem('rentify_access_token', resolvedToken);
+      otherStorage.removeItem('rentify_access_token');
     }
     if (resolvedExpiry) {
-      (remember ? localStorage : sessionStorage).setItem('rentify_token_expiry', resolvedExpiry);
+      storage.setItem('rentify_token_expiry', resolvedExpiry);
+      otherStorage.removeItem('rentify_token_expiry');
     }
     // Record last login time
-    upsertLoginLog(resolvedUser?.email, 'lastLogin', new Date().toISOString());
+    upsertLoginLog(resolvedUser?.email || email, 'lastLogin', new Date().toISOString());
   }, []);
 
   // Staff sign-in: same credentials plus the admin-approved staff code.
@@ -175,22 +317,50 @@ export function AppProvider({ children }) {
     let data = {};
     try { data = await response.json(); } catch { /* empty body */ }
     if (!response.ok) throw new Error(data.error || data.message || 'Unable to sign in as staff.');
-    const resolvedUser = data.User ?? data.user;
-    if (!resolvedUser) throw new Error('Unable to sign in as staff.');
-    setUser({ ...resolvedUser, role: resolvedUser.role || 'Staff' });
+
+    // Real staff-login issues only { message, token, expiresAt }, so rebuild the
+    // user from the database via /me with the fresh token. Demo mode returns the
+    // mock { user, staff } instead.
+    const staffToken = data.token;
+    const staffExpiry = data.expiresAt;
+    const storage = remember ? localStorage : sessionStorage;
+    const otherStorage = remember ? sessionStorage : localStorage;
+
+    let resolvedUser;
+    if (isDemoMode) {
+      resolvedUser = { ...(data.user || {}), role: 'Staff' };
+    } else {
+      const meResponse = await apiFetch('/api/auth/me', {
+        headers: { Authorization: `Bearer ${staffToken}` },
+      });
+      if (!meResponse.ok) throw new Error('Unable to sign in as staff.');
+      const me = await meResponse.json();
+      resolvedUser = {
+        id: me.userId,
+        email: me.email,
+        name: me.name || me.username,
+        phone: me.phone,
+        username: me.username,
+        avatar: (me.email || '').slice(0, 2).toUpperCase(),
+        role: 'Staff',
+      };
+    }
+
+    setUser(resolvedUser);
     setIsLoggedIn(true);
     localStorage.removeItem('rentify_user');
     sessionStorage.removeItem('rentify_user');
-    (remember ? localStorage : sessionStorage).setItem('rentify_user', JSON.stringify(resolvedUser));
-    const staffToken = data.Token ?? data.token ?? resolvedUser.token;
-    const staffExpiry = data.ExpiresAt ?? data.expiresAt;
+    storage.setItem('rentify_user', JSON.stringify(resolvedUser));
+
     if (staffToken) {
-      (remember ? localStorage : sessionStorage).setItem('rentify_access_token', staffToken);
+      storage.setItem('rentify_access_token', staffToken);
+      otherStorage.removeItem('rentify_access_token');
     }
     if (staffExpiry) {
-      (remember ? localStorage : sessionStorage).setItem('rentify_token_expiry', staffExpiry);
+      storage.setItem('rentify_token_expiry', staffExpiry);
+      otherStorage.removeItem('rentify_token_expiry');
     }
-    upsertLoginLog(resolvedUser.email, 'lastLogin', new Date().toISOString());
+    upsertLoginLog(resolvedUser?.email || email, 'lastLogin', new Date().toISOString());
   }, []);
 
   const updateUser = useCallback((updates) => {
@@ -206,15 +376,32 @@ export function AppProvider({ children }) {
   }, []);
 
   const register = useCallback(async ({ name, email, password }) => {
+    // The "Full name" field on the register form must split into the two
+    // database columns the backend demands: Customer.FirstName / Customer.LastName.
+    const fullName = (name || '').trim();
+    const spaceIndex = fullName.search(/\s+/);
+    const firstName = spaceIndex > 0 ? fullName.slice(0, spaceIndex) : fullName;
+    const lastName = spaceIndex > 0 ? fullName.slice(spaceIndex + 1).trim() : '';
     const response = await apiFetch('/api/auth/register', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ fullName: name, email, password }),
+      body: JSON.stringify({
+        email,
+        password,
+        firstName,
+        lastName,
+        // `fullName` is only read by the demo-mode mock; the real backend
+        // ignores unknown fields and binds firstName/lastName straight to the
+        // Customer row it creates.
+        fullName,
+      }),
     });
     let data = {};
     try { data = await response.json(); } catch { /* empty body */ }
     if (!response.ok) throw new Error(data.error || data.message || 'Unable to create the account.');
-    return data.User ?? data.user;
+    // Demo mode returns { user }; the real backend returns only { message },
+    // so build a minimal local user here to keep every caller consistent.
+    return data.User ?? data.user ?? { email: (email || '').trim().toLowerCase(), name: fullName };
   }, []);
 
   const logout = useCallback(async () => {
@@ -349,6 +536,7 @@ export function AppProvider({ children }) {
     user, setUser, updateUser,
     login, loginOwner, loginStaff, register, registerOwner, logout,
     items,
+    categories,
     unreadMessageCount,
     messageError: null,
     refreshUnreadMessageCount,
@@ -359,7 +547,7 @@ export function AppProvider({ children }) {
     cart, addToCart, removeFromCart, isInCart,
     theme, setTheme, toggleTheme,
   }), [
-    isLoggedIn, user, items, unreadMessageCount, favorites, rentals,
+    isLoggedIn, user, items, categories, unreadMessageCount, favorites, rentals,
     notifications, cart, theme,
     updateUser, login, loginOwner, loginStaff, register, registerOwner, logout,
     refreshUnreadMessageCount, toggleFavorite, isFavorited,

@@ -1,7 +1,7 @@
 import { useState, useEffect, useCallback } from 'react'
 import { apiFetch } from '../../lib/api'
 import { getApiErrorMessage } from '../../lib/apiErrors'
-import { RefreshCw, CheckCircle2, XCircle, Eye } from 'lucide-react'
+import { RefreshCw, CheckCircle2, XCircle, Eye, Plus } from 'lucide-react'
 import '../../pages/customerpages/Rentals.css'
 
 function statusClass(status) {
@@ -28,6 +28,11 @@ export default function StaffListings() {
   const [selected, setSelected]   = useState(null)
   const [updating, setUpdating]   = useState(false)
   const [updateError, setUpdateError] = useState('')
+  const [showAddModal, setShowAddModal] = useState(false)
+  const [addForm, setAddForm]     = useState({ title: '', owner: '', price: '', pricePeriod: '/day', isFeatured: false, isActive: true, features: ['', '', '', ''] })
+  const [addImages, setAddImages] = useState([])   // File[] selected by the user
+  const [adding, setAdding]       = useState(false)
+  const [addError, setAddError]   = useState('')
 
   const fetchListings = useCallback(async () => {
     setLoading(true)
@@ -80,6 +85,68 @@ export default function StaffListings() {
     }
   }
 
+  async function handleAddListing(e) {
+    e.preventDefault()
+    if (!addForm.title.trim()) { setAddError('Title is required.'); return }
+    if (!addForm.owner.trim()) { setAddError('Owner name is required.'); return }
+    setAdding(true)
+    setAddError('')
+    try {
+      // Step 1 — create the listing
+      const features = addForm.features.map(f => f.trim()).filter(Boolean)
+      const res = await apiFetch('/api/staff/listings', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          title: addForm.title.trim(),
+          owner: addForm.owner.trim(),
+          price: addForm.price.trim() || '0',
+          pricePeriod: addForm.pricePeriod.trim() || '/day',
+          isFeatured: addForm.isFeatured,
+          isActive: addForm.isActive,
+          features: features.length ? features : undefined,
+        }),
+      })
+      if (!res.ok) throw new Error(await getApiErrorMessage(res, 'Failed to create listing'))
+      const created = await res.json()
+
+      // Step 2 — upload images if any were selected
+      let firstImageUrl = null
+      if (addImages.length > 0) {
+        const fd = new FormData()
+        addImages.forEach(file => fd.append('files', file))
+        const imgRes = await apiFetch(`/api/listings/${created.id}/images`, {
+          method: 'POST',
+          body: fd,
+          // No Content-Type header — let the browser set multipart boundary automatically
+        })
+        if (imgRes.ok) {
+          const uploaded = await imgRes.json()
+          if (Array.isArray(uploaded) && uploaded.length > 0) firstImageUrl = uploaded[0].imageUrl
+        }
+        // Image upload failure is non-fatal — the listing was already created
+      }
+
+      const newRow = {
+        id: created.id,
+        title: created.title,
+        owner: created.owner,
+        price: created.price,
+        pricePeriod: created.pricePeriod,
+        status: created.isFeatured ? 'active' : 'pending',
+        imageUrl: firstImageUrl,
+      }
+      setRows(prev => [newRow, ...prev])
+      setShowAddModal(false)
+      setAddForm({ title: '', owner: '', price: '', pricePeriod: '/day', isFeatured: false, isActive: true, features: ['', '', '', ''] })
+      setAddImages([])
+    } catch (err) {
+      setAddError(err.message || 'Failed to create listing')
+    } finally {
+      setAdding(false)
+    }
+  }
+
   return (
     <section className="page">
       <div className="page-title">
@@ -93,7 +160,128 @@ export default function StaffListings() {
         >
           <RefreshCw size={14} /> Refresh
         </button>
+        <button
+          onClick={() => { setShowAddModal(true); setAddForm({ title: '', owner: '', price: '', pricePeriod: '/day', isFeatured: false, isActive: true, features: ['', '', '', ''] }); setAddImages([]); setAddError('') }}
+          style={{ display: 'flex', alignItems: 'center', gap: 6, padding: '8px 14px', borderRadius: 8, border: 'none', background: 'var(--accent, #2563eb)', color: '#fff', cursor: 'pointer', fontSize: 13, fontWeight: 600 }}
+        >
+          <Plus size={14} /> Add Listing
+        </button>
       </div>
+
+      {/* Add Listing modal */}
+      {showAddModal && (
+        <div className="rentals-modal-overlay">
+          <div className="rentals-review-panel">
+            <h2>Add Listing</h2>
+            <form onSubmit={handleAddListing}>
+              <div style={{ marginBottom: 12 }}>
+                <label style={{ display: 'block', fontSize: 13, color: 'var(--ink-2)', marginBottom: 4 }}>Title *</label>
+                <input
+                  type="text"
+                  value={addForm.title}
+                  onChange={e => setAddForm(f => ({ ...f, title: e.target.value }))}
+                  placeholder="e.g. Beach Umbrella"
+                  style={{ width: '100%', padding: '8px 10px', borderRadius: 6, border: '1.5px solid var(--border)', background: 'var(--surface)', color: 'var(--ink-1)', fontSize: 13, boxSizing: 'border-box' }}
+                />
+              </div>
+              <div style={{ marginBottom: 12 }}>
+                <label style={{ display: 'block', fontSize: 13, color: 'var(--ink-2)', marginBottom: 4 }}>Owner name *</label>
+                <input
+                  type="text"
+                  value={addForm.owner}
+                  onChange={e => setAddForm(f => ({ ...f, owner: e.target.value }))}
+                  placeholder="e.g. Juan dela Cruz"
+                  style={{ width: '100%', padding: '8px 10px', borderRadius: 6, border: '1.5px solid var(--border)', background: 'var(--surface)', color: 'var(--ink-1)', fontSize: 13, boxSizing: 'border-box' }}
+                />
+              </div>
+              <div style={{ display: 'flex', gap: 10, marginBottom: 12 }}>
+                <div style={{ flex: 1 }}>
+                  <label style={{ display: 'block', fontSize: 13, color: 'var(--ink-2)', marginBottom: 4 }}>Daily rate (₱)</label>
+                  <input
+                    type="number"
+                    min="0"
+                    value={addForm.price}
+                    onChange={e => setAddForm(f => ({ ...f, price: e.target.value }))}
+                    placeholder="e.g. 500"
+                    style={{ width: '100%', padding: '8px 10px', borderRadius: 6, border: '1.5px solid var(--border)', background: 'var(--surface)', color: 'var(--ink-1)', fontSize: 13, boxSizing: 'border-box' }}
+                  />
+                </div>
+                <div style={{ flex: 1 }}>
+                  <label style={{ display: 'block', fontSize: 13, color: 'var(--ink-2)', marginBottom: 4 }}>Price period</label>
+                  <input
+                    type="text"
+                    value={addForm.pricePeriod}
+                    onChange={e => setAddForm(f => ({ ...f, pricePeriod: e.target.value }))}
+                    placeholder="/day"
+                    style={{ width: '100%', padding: '8px 10px', borderRadius: 6, border: '1.5px solid var(--border)', background: 'var(--surface)', color: 'var(--ink-1)', fontSize: 13, boxSizing: 'border-box' }}
+                  />
+                </div>
+              </div>
+              <div style={{ marginBottom: 12 }}>
+                <label style={{ display: 'block', fontSize: 13, color: 'var(--ink-2)', marginBottom: 6 }}>Features <span style={{ color: 'var(--ink-4)', fontWeight: 400 }}>(up to 4)</span></label>
+                {addForm.features.map((feat, i) => (
+                  <input
+                    key={i}
+                    type="text"
+                    value={feat}
+                    onChange={e => setAddForm(f => { const next = [...f.features]; next[i] = e.target.value; return { ...f, features: next } })}
+                    placeholder={`Feature ${i + 1}`}
+                    style={{ width: '100%', padding: '7px 10px', borderRadius: 6, border: '1.5px solid var(--border)', background: 'var(--surface)', color: 'var(--ink-1)', fontSize: 13, boxSizing: 'border-box', marginBottom: 6 }}
+                  />
+                ))}
+              </div>
+              <div style={{ marginBottom: 12 }}>
+                <label style={{ display: 'block', fontSize: 13, color: 'var(--ink-2)', marginBottom: 6 }}>
+                  Images <span style={{ color: 'var(--ink-4)', fontWeight: 400 }}>(jpeg, png, webp, gif)</span>
+                </label>
+                <input
+                  type="file"
+                  accept="image/jpeg,image/png,image/webp,image/gif"
+                  multiple
+                  onChange={e => setAddImages(Array.from(e.target.files || []))}
+                  style={{ display: 'block', fontSize: 13, color: 'var(--ink-2)', width: '100%' }}
+                />
+                {addImages.length > 0 && (
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginTop: 8 }}>
+                    {addImages.map((file, i) => (
+                      <span key={i} style={{ fontSize: 12, background: 'var(--surface-2, #1e293b)', color: 'var(--ink-3)', borderRadius: 4, padding: '2px 8px' }}>
+                        {file.name}
+                      </span>
+                    ))}
+                  </div>
+                )}
+              </div>
+              <div style={{ display: 'flex', gap: 20, marginBottom: 16 }}>
+                <label style={{ display: 'flex', alignItems: 'center', gap: 7, fontSize: 13, color: 'var(--ink-2)', cursor: 'pointer' }}>
+                  <input
+                    type="checkbox"
+                    checked={addForm.isActive}
+                    onChange={e => setAddForm(f => ({ ...f, isActive: e.target.checked }))}
+                  />
+                  Active
+                </label>
+                <label style={{ display: 'flex', alignItems: 'center', gap: 7, fontSize: 13, color: 'var(--ink-2)', cursor: 'pointer' }}>
+                  <input
+                    type="checkbox"
+                    checked={addForm.isFeatured}
+                    onChange={e => setAddForm(f => ({ ...f, isFeatured: e.target.checked }))}
+                  />
+                  Featured (approve immediately)
+                </label>
+              </div>
+              {addError && <p style={{ color: '#DC2626', fontSize: 13, marginBottom: 10 }}>{addError}</p>}
+              <div className="rentals-review-actions">
+                <button type="submit" className="rentals-approve-btn" disabled={adding}>
+                  <Plus size={14} /> {adding ? 'Creating…' : 'Create Listing'}
+                </button>
+                <button type="button" className="rentals-close-btn" disabled={adding} onClick={() => setShowAddModal(false)}>
+                  Cancel
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
 
       {/* Review modal */}
       {selected && (

@@ -109,6 +109,20 @@ public class StaffController : ControllerBase
     }
 
     /// <summary>
+    /// Create a listing from the staff workspace. Same logic as the admin
+    /// POST /api/admin/items — delegates to the shared AdminService.
+    /// POST /api/staff/listings
+    /// </summary>
+    [Authorize("AdminOrStaff")]
+    [HttpPost("listings")]
+    public async Task<IActionResult> CreateListing([FromBody] AdminItemCreateRequest request)
+    {
+        if (!ModelState.IsValid) return BadRequest(ModelState);
+        var item = await _adminService.CreateAdminItemAsync(request);
+        return Created($"api/staff/listings/{item.Id}", item);
+    }
+
+    /// <summary>
     /// Approve or reject a listing from the staff workspace.
     /// POST /api/staff/listings/{id}/approvals
     /// </summary>
@@ -139,7 +153,17 @@ public class StaffController : ControllerBase
             listing.Status = "rejected";
 
         await _context.SaveChangesAsync();
-        return Ok(approval);
+        // Return a plain DTO — the entity has navigation properties (Listing, Reviewer → User)
+        // that form circular references and cause a JSON serialization exception.
+        return Ok(new
+        {
+            approval.ApprovalId,
+            approval.ListingId,
+            approval.ReviewerUserId,
+            approval.Decision,
+            approval.ReviewedAt,
+            approval.Notes
+        });
     }
 
     /// <summary>

@@ -214,6 +214,24 @@ export function AppProvider({ children }) {
     return (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches) ? 'dark' : 'light';
   });
 
+  // Fetch the logged-in customer's rentals from the real backend.
+  // Skipped in demo mode (rentals come from mockRentals + localStorage).
+  // Re-runs whenever the user id changes (login / logout).
+  useEffect(() => {
+    if (isDemoMode || !user?.id) return;
+    // Only customers have rentals; staff/admin have no rental records.
+    if (user.role && user.role !== 'User') return;
+
+    apiFetch('/api/rentals/my')
+      .then(async response => {
+        if (!response.ok) return; // silent — empty list is fine
+        const rows = await response.json();
+        if (!Array.isArray(rows)) return;
+        setRentals(rows);
+      })
+      .catch(() => { /* network error — keep whatever is already in state */ });
+  }, [user?.id, user?.role]);
+
   useEffect(() => {
     apiFetch('/api/listings')
       .then(async response => {

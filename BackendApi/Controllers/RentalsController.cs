@@ -45,6 +45,50 @@ public class RentalsController : ControllerBase
     }
 
     /// <summary>
+    /// Return the caller's own rentals in the shape MyRentals reads.
+    /// GET /api/rentals/my
+    /// </summary>
+    [Authorize("UserOrAdmin")]
+    [HttpGet("my")]
+    public async Task<IActionResult> GetMy()
+    {
+        if (!int.TryParse(User.FindFirst("sub")?.Value, out var customerUserId))
+            return Unauthorized();
+
+        var rentals = await _context.Rentals
+            .Where(r => r.CustomerUserId == customerUserId)
+            .Include(r => r.Listing).ThenInclude(l => l!.Images)
+            .Include(r => r.Cancellations)
+            .OrderByDescending(r => r.CreatedAt)
+            .ToListAsync();
+
+        var result = rentals.Select(r =>
+        {
+            var cancellation = r.Cancellations?.OrderByDescending(c => c.CancelledAt).FirstOrDefault();
+            var image = r.Listing?.Images?.OrderBy(i => i.UploadedAt).FirstOrDefault()?.ImageUrl;
+            return new
+            {
+                id = r.RentalId,
+                itemId = r.ListingId,
+                item = r.Listing?.Title ?? "(unknown item)",
+                image,
+                startDate = r.StartDate.ToString("MMM d"),
+                endDate = r.EndDate.ToString("MMM d"),
+                _start = r.StartDate.ToString("yyyy-MM-dd"),
+                _end = r.EndDate.ToString("yyyy-MM-dd"),
+                dayCount = (r.EndDate.ToDateTime(TimeOnly.MinValue) - r.StartDate.ToDateTime(TimeOnly.MinValue)).Days,
+                total = (double)((r.EndDate.ToDateTime(TimeOnly.MinValue) - r.StartDate.ToDateTime(TimeOnly.MinValue)).Days * (r.Listing?.DailyRate ?? 0)),
+                status = r.Status ?? "submitted",
+                trackingNumber = r.TrackingNumber,
+                cancelledAt = cancellation?.CancelledAt,
+                cancellationReason = cancellation?.Reason,
+            };
+        });
+
+        return Ok(result);
+    }
+
+    /// <summary>
     /// Book a cart of items in one batch. For each item the backend creates a
     /// rental (Status "submitted" + first status-history entry) and a pending
     /// payment (days × listing daily rate, provider = paymentMethod), then

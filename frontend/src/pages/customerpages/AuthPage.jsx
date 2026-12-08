@@ -1,5 +1,5 @@
 import { useState, useRef, useEffect } from 'react'
-import { Eye, EyeOff, KeyRound, LockKeyhole, Mail, SendHorizonal, ShieldCheck, UserRound, UserPlus, LogIn } from 'lucide-react'
+import { Eye, EyeOff, LockKeyhole, Mail, SendHorizonal, ShieldCheck, UserRound, UserPlus, LogIn } from 'lucide-react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { useApp } from '../../contexts/AppContext'
 import { apiFetch } from '../../lib/api'
@@ -16,7 +16,7 @@ const measure = (node) => Math.max(1, Math.ceil(node.getBoundingClientRect().hei
 export default function AuthPage() {
   const location = useLocation()
   const navigate = useNavigate()
-  const { login, loginStaff, register } = useApp()
+  const { login, register } = useApp()
 
   // The URL is the source of truth: /register -> sign up, otherwise sign in.
   const isSignUp = location.pathname === '/register'
@@ -32,17 +32,12 @@ export default function AuthPage() {
   const [agree, setAgree] = useState(false)
   const [error, setError] = useState('')
   const [isSubmitting, setIsSubmitting] = useState(false)
-  const [staffCode, setStaffCode] = useState('')
 
   // Sign-up role switch: customer account or staff application. Staff apps
-  // are created pending and wait for admin approval, which issues the code.
+  // are created pending and wait for admin approval; once approved the
+  // applicant signs in directly on the shared sign-in form.
   const [accountRole, setAccountRole] = useState('customer')
   const [submittedApplication, setSubmittedApplication] = useState(null)
-
-  // Approved staff accounts share this sign-in form: an optional staff code
-  // field sits below the password. Entering a code routes sign-in through the
-  // staff endpoint; the code was emailed by the admin when the application
-  // was approved.
 
   // Animation plumbing
   const containerRef = useRef(null)
@@ -51,18 +46,20 @@ export default function AuthPage() {
   const mountedRef = useRef(false)
   const timersRef = useRef([])
 
-  // Handle sign in
+  // Handle sign in — works for both customers and admin-approved staff.
+  // The login function returns the resolved user; staff (role 'Staff') are
+  // sent to /staff, everyone else goes to /home (or the page they came from).
   const handleSignIn = async (event) => {
     event.preventDefault()
     setError('')
     setIsSubmitting(true)
     try {
-      const isStaffSignin = staffCode.trim().length > 0
-      if (isStaffSignin) {
-        await loginStaff({ email: email.trim(), password, staffCode: staffCode.trim(), remember })
+      const resolvedUser = await login({ email: email.trim(), password, remember })
+      const role = resolvedUser?.role
+      const loginType = resolvedUser?.loginType || resolvedUser?.role
+      if (role === 'Staff' || loginType === 'Staff') {
         navigate('/staff', { replace: true })
       } else {
-        await login({ email: email.trim(), password, remember })
         navigate(location.state?.returnTo || '/home', { replace: true })
       }
     } catch (submitError) {
@@ -94,8 +91,6 @@ export default function AuthPage() {
     if (accountRole === 'staff') {
       setIsSubmitting(true)
       try {
-        // Real backend: creates a pending StaffApplication with the password
-        // pre-hashed; admin approval issues the staff code (emailed server-side).
         const res = await apiFetch('/api/auth/register-staff', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
@@ -247,26 +242,6 @@ export default function AuthPage() {
                   {showPassword ? <EyeOff /> : <Eye />}
                 </button>
               </div>
-            </div>
-
-            <div className="auth-field staff-code-field" role="region" aria-label="Staff sign-in details">
-              <div className="staff-code-eyebrow">
-                <KeyRound aria-hidden="true" />
-                <span>Staff account?</span>
-              </div>
-              <label htmlFor="login-staff-code">Staff code (optional)</label>
-              <div className="auth-input-wrap">
-                <input
-                  className="auth-input"
-                  id="login-staff-code"
-                  type="text"
-                  autoComplete="off"
-                  placeholder="Enter your staff code if you have one"
-                  value={staffCode}
-                  onChange={(event) => { setStaffCode(event.target.value); setError('') }}
-                />
-              </div>
-              <p className="staff-code-note">Staff: enter the one-time code your admin emailed you after approving your application.</p>
             </div>
 
             <div className="auth-options">
@@ -435,10 +410,10 @@ export default function AuthPage() {
               Your staff application has been received and is now <strong>pending admin approval</strong>.
             </p>
             <p className="auth-app-submitted-email">
-              A staff code will be sent to: <strong>{submittedApplication.email}</strong>
+              Submitted for: <strong>{submittedApplication.email}</strong>
             </p>
             <p className="auth-app-submitted-hint">
-              Once approved, sign in with your email, your password, and the staff code on the shared sign-in form.
+              Once the admin approves your application, your account will be ready. Sign in with your email and password on this form.
             </p>
           </div>
         </RentifyModal>

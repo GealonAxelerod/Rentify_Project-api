@@ -3,6 +3,9 @@
    Scoped via .an-* prefix. Inherits background from .admin-main.
    ============================================================ */
 
+/* ── Spin animation (loading spinner) ── */
+@keyframes spin { to { transform: rotate(360deg); } }
+
 /* ── Root ── */
 .an-root {
   padding: 28px 32px 48px;
@@ -425,6 +428,40 @@
   .an-detail-row td { padding: 12px 14px; }
   .an-actions { justify-content: flex-start; }
 }
+
+/* ── Moderation action buttons (inside detail row) ── */
+.an-detail-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.an-mod-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 13px;
+  border-radius: 8px;
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+  border: 1.5px solid transparent;
+  transition: filter 0.15s, opacity 0.15s;
+}
+.an-mod-btn:disabled { opacity: 0.5; cursor: not-allowed; }
+
+.an-mod-publish { background: #E8F6EF; color: #16805C; border-color: #A7F3D0; }
+.an-mod-publish:hover:not(:disabled) { filter: brightness(0.95); }
+
+.an-mod-flag { background: #FFF3E0; color: #C2630A; border-color: #FDE68A; }
+.an-mod-flag:hover:not(:disabled) { filter: brightness(0.95); }
+
+.an-mod-hide { background: var(--accent-soft); color: var(--accent); border-color: var(--accent-line); }
+.an-mod-hide:hover:not(:disabled) { filter: brightness(0.95); }
+
+.an-mod-remove { background: #FEE2E2; color: #DC2626; border-color: #FECACA; }
+.an-mod-remove:hover:not(:disabled) { filter: brightness(0.95); }
 
 /* ── Dark theme overrides for AdminReviews.css ── */
 [data-theme="dark"] .an-star-off { color: var(--line-2); }

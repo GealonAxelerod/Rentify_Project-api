@@ -387,8 +387,8 @@ export default function App() {
     <ErrorBoundary>
     <Suspense fallback={<div className="page-loader" />}>
       <Routes>
-        <Route path="/login" element={isLoggedIn ? <Navigate to="/home" replace /> : <AuthPage />} />
-        <Route path="/register" element={isLoggedIn ? <Navigate to="/home" replace /> : <AuthPage />} />
+        <Route path="/login" element={isLoggedIn ? <Navigate to={user?.role === 'Staff' || user?.loginType === 'Staff' ? '/staff' : '/home'} replace /> : <AuthPage />} />
+        <Route path="/register" element={isLoggedIn ? <Navigate to={user?.role === 'Staff' || user?.loginType === 'Staff' ? '/staff' : '/home'} replace /> : <AuthPage />} />
         <Route
           path="/owner/login"
           element={isLoggedIn
@@ -398,8 +398,8 @@ export default function App() {
         <Route path="/forgot-password" element={<ForgotPassword />} />
         <Route path="/verify-reset-code" element={<VerifyResetCode />} />
         <Route path="/reset-password" element={<ResetPassword />} />
-        <Route path="/landing" element={isLoggedIn ? <Navigate to="/home" replace /> : <Landing />} />
-        <Route path="/" element={isLoggedIn ? <Navigate to="/home" replace /> : <Landing />} />
+        <Route path="/landing" element={isLoggedIn ? <Navigate to={user?.role === 'Staff' || user?.loginType === 'Staff' ? '/staff' : '/home'} replace /> : <Landing />} />
+        <Route path="/" element={isLoggedIn ? <Navigate to={user?.role === 'Staff' || user?.loginType === 'Staff' ? '/staff' : '/home'} replace /> : <Landing />} />
         <Route path="/home" element={isLoggedIn ? <GetLayout><Home /></GetLayout> : <Navigate to="/" replace />} />
         <Route path="/dashboard" element={isLoggedIn ? <Navigate to="/home" replace /> : <Navigate to="/" replace />} />
         <Route path="/search" element={<GetLayout><Search /></GetLayout>} />

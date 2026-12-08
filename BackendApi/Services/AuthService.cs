@@ -42,8 +42,8 @@ public class AuthService : IAuthService
         if (user == null)
             return Fail();
 
-        // Admin and Staff must use their own login endpoints
-        if (user.LoginType == "Admin" || user.LoginType == "Staff")
+        // Admin must use the admin login endpoint
+        if (user.LoginType == "Admin")
             return Fail();
 
         // Deactivated by an admin on the Customers dashboard
@@ -53,7 +53,7 @@ public class AuthService : IAuthService
         if (!VerifyPassword(user, request.Password))
             return Fail();
 
-        // Mark customer online
+        // Mark customer online (staff have no Customer row, so this is a no-op for them)
         var customer = await _context.Customers.FirstOrDefaultAsync(c => c.CustomerId == user.UserId);
         if (customer != null) { customer.Status = true; await _context.SaveChangesAsync(); }
 
@@ -70,28 +70,6 @@ public class AuthService : IAuthService
             return new AuthResponse { Message = "Invalid credentials or not an admin account." };
 
         return BuildToken(user, "Admin login successful.");
-    }
-
-    public async Task<AuthResponse> StaffLoginAsync(StaffLoginRequest request)
-    {
-        var user = await _context.Users.FirstOrDefaultAsync(u => u.Email == request.Email);
-        if (user == null || user.LoginType != "Staff")
-            return new AuthResponse { Message = "Invalid credentials." };
-
-        // Must have a Staff profile row — only admin-created accounts have one
-        var staffProfile = await _context.StaffMembers.FirstOrDefaultAsync(s => s.StaffId == user.UserId);
-        if (staffProfile == null)
-            return new AuthResponse { Message = "Invalid credentials." };
-
-        if (!VerifyPassword(user, request.Password))
-            return new AuthResponse { Message = "Invalid credentials." };
-
-        // Verify the staff code — use the same hasher pattern (treat User as the entity)
-        var codeResult = _passwordHasher.VerifyHashedPassword(user, staffProfile.StaffCodeHash, request.StaffCode);
-        if (codeResult == PasswordVerificationResult.Failed)
-            return new AuthResponse { Message = "Invalid staff code." };
-
-        return BuildToken(user, "Staff login successful.");
     }
 
     public async Task LogoutAsync(int userId)
@@ -544,7 +522,7 @@ public class AuthService : IAuthService
             new Claim("role", role)
         };
 
-        var expiresAt = DateTime.UtcNow.AddMinutes(60);
+        var expiresAt = DateTime.UtcNow.AddHours(8);
         var credentials = new SigningCredentials(_jwtSettings.SigningKey, SecurityAlgorithms.HmacSha256);
         var token = new JwtSecurityToken(
             issuer: _jwtSettings.Issuer,

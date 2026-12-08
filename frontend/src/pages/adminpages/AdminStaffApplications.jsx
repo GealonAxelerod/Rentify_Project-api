@@ -6,8 +6,6 @@ import {
   Users,
   RefreshCw,
   Mail,
-  KeyRound,
-  SendHorizonal,
 } from 'lucide-react'
 import { apiFetch } from '../../lib/api'
 import { getApiErrorMessage } from '../../lib/apiErrors'
@@ -41,7 +39,7 @@ export default function AdminStaffApplications() {
   const [activeTab, setActiveTab]       = useState('pending')
   const [updating, setUpdating]         = useState(null)
   const [error, setError]              = useState('')
-  const [codeSentApplication, setCodeSentApplication] = useState(null)
+  const [approvedApplication, setApprovedApplication] = useState(null)
 
   const loadApplications = useCallback(async () => {
     setLoading(true)
@@ -96,7 +94,7 @@ export default function AdminStaffApplications() {
       const data = await res.json()
       await loadApplications()
       if (decision === 'approved') {
-        setCodeSentApplication({ email: application.email, name: application.name, message: data.message || '' })
+        setApprovedApplication({ email: application.email, name: application.name })
       } else {
         addNotification({
           type: 'staff_application_rejected',
@@ -107,26 +105,6 @@ export default function AdminStaffApplications() {
       }
     } catch (err) {
       setError(err.message || 'Unable to update this application')
-    } finally {
-      setUpdating(null)
-    }
-  }
-
-  async function reissueCode(application) {
-    setUpdating(application.id)
-    setError('')
-    try {
-      const csrf = await apiFetch('/api/auth/csrf')
-      const { token } = await csrf.json()
-      const res = await apiFetch(`/api/admin/staff-applications/${encodeURIComponent(application.id)}/reissue-code`, {
-        method: 'POST',
-        headers: { 'X-CSRF-TOKEN': token },
-      })
-      if (!res.ok) throw new Error(await getApiErrorMessage(res, 'Unable to reissue staff code'))
-      const data = await res.json()
-      setCodeSentApplication({ email: application.email, name: application.name, message: data.message || '' })
-    } catch (err) {
-      setError(err.message || 'Unable to reissue staff code')
     } finally {
       setUpdating(null)
     }
@@ -174,7 +152,7 @@ export default function AdminStaffApplications() {
         <div className="rr-card-header">
           <div>
             <h2 className="rr-card-title">Staff Applications</h2>
-            <p className="rr-card-subtitle">Approve to create the staff account and email its code, or reject the application.</p>
+            <p className="rr-card-subtitle">Approve to create the staff account instantly, or reject the application.</p>
           </div>
         </div>
 
@@ -232,9 +210,9 @@ export default function AdminStaffApplications() {
                   {application.email}
                 </span>
                 {application.status === 'approved' && (
-                  <span className="rr-chip rr-chip-blue">
-                    <KeyRound size={12} />
-                    Code emailed
+                  <span className="rr-chip rr-chip-green">
+                    <CheckCircle2 size={12} />
+                    Account active
                   </span>
                 )}
               </div>
@@ -257,17 +235,8 @@ export default function AdminStaffApplications() {
               {application.status === 'approved' && (
                 <div className="rr-actions">
                   <span className="rr-accepted-note">
-                    <CheckCircle2 size={14} color="#059669" /> Staff account created — code emailed to applicant
+                    <CheckCircle2 size={14} color="#059669" /> Staff account created — applicant can now sign in
                   </span>
-                  <button
-                    className="rr-filter-btn"
-                    disabled={updating === application.id}
-                    onClick={() => reissueCode(application)}
-                    style={{ fontSize: '0.8rem', padding: '4px 10px' }}
-                  >
-                    <SendHorizonal size={13} />
-                    {updating === application.id ? 'Sending…' : 'Re-send email'}
-                  </button>
                 </div>
               )}
               {application.status === 'rejected' && (
@@ -283,25 +252,23 @@ export default function AdminStaffApplications() {
         </div>
       </div>
 
-      {/* "Staff Code Sent!" confirmation after approving */}
-      {codeSentApplication && (
+      {/* Approval confirmation modal */}
+      {approvedApplication && (
         <RentifyModal
           title="Staff Account Created!"
           subtitle="Approval complete"
-          icon={SendHorizonal}
-          onClose={() => setCodeSentApplication(null)}
+          icon={CheckCircle2}
+          onClose={() => setApprovedApplication(null)}
           closeLabel="Close approval confirmation"
         >
           <div className="rr-app-code-panel">
             <p>
-              The staff account for <strong>{codeSentApplication.name}</strong> was created and
-              its staff code was emailed to <strong>{codeSentApplication.email}</strong>.
+              The staff account for <strong>{approvedApplication.name}</strong> has been created.
             </p>
             <p>
-              They can now sign in on the shared sign-in form using their email, password, and
-              the staff code from the email.
+              They can now sign in directly at <strong>{approvedApplication.email}</strong> using their
+              email and password — no code needed.
             </p>
-            {codeSentApplication.message && <p className="staff-code-note">{codeSentApplication.message}</p>}
           </div>
         </RentifyModal>
       )}

@@ -7,6 +7,7 @@ import { getApiErrorMessage } from '../lib/apiErrors';
 const AppContext = createContext();
 
 const getStoredUser = () => localStorage.getItem('rentify_user') || sessionStorage.getItem('rentify_user');
+const getStoredToken = () => localStorage.getItem('rentify_access_token') || sessionStorage.getItem('rentify_access_token');
 
 // Corrupt or partial storage must never white-screen the app — fall back to a signed-out state.
 const parseStoredUser = (saved) => {
@@ -14,6 +15,20 @@ const parseStoredUser = (saved) => {
   try {
     const parsed = JSON.parse(saved);
     return parsed && typeof parsed === 'object' ? parsed : null;
+  } catch {
+    return null;
+  }
+};
+
+// Decode the role claim from the stored JWT without a network call.
+// The JWT payload is base64url-encoded JSON — no signature verification needed
+// here since the backend will reject the token if it's tampered with anyway.
+const getRoleFromToken = () => {
+  try {
+    const token = getStoredToken();
+    if (!token) return null;
+    const payload = JSON.parse(atob(token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/')));
+    return payload?.role || payload?.login_type || null;
   } catch {
     return null;
   }
@@ -162,7 +177,20 @@ const normalizeListing = (row) => {
 
 export function AppProvider({ children }) {
   const [isLoggedIn, setIsLoggedIn] = useState(() => Boolean(getStoredUser()) && isTokenValid());
-  const [user, setUser] = useState(() => isTokenValid() ? parseStoredUser(getStoredUser()) : null);
+  const [user, setUser] = useState(() => {
+    if (!isTokenValid()) return null;
+    const stored = parseStoredUser(getStoredUser());
+    if (!stored) return null;
+    // Patch in role/loginType from the JWT if the stored object is missing it
+    // (sessions saved before this field was added).
+    if (!stored.role || !stored.loginType) {
+      const tokenRole = getRoleFromToken();
+      if (tokenRole) {
+        return { ...stored, role: stored.role || tokenRole, loginType: stored.loginType || tokenRole };
+      }
+    }
+    return stored;
+  });
   const [favorites, setFavorites] = useState(readStoredFavorites);
   const [rentals, setRentals] = useState(() => [
     ...(isDemoMode
@@ -283,6 +311,8 @@ export function AppProvider({ children }) {
         phone: me.phone,
         username: me.username,
         avatar: (me.email || '').slice(0, 2).toUpperCase(),
+        role: me.role || me.loginType || 'User',
+        loginType: me.loginType,
       };
     }
 
@@ -304,63 +334,7 @@ export function AppProvider({ children }) {
     }
     // Record last login time
     upsertLoginLog(resolvedUser?.email || email, 'lastLogin', new Date().toISOString());
-  }, []);
-
-  // Staff sign-in: same credentials plus the admin-approved staff code.
-  // No demo fallback — a staff account only exists through this path.
-  const loginStaff = useCallback(async ({ email, password, staffCode, remember = true }) => {
-    const response = await apiFetch('/api/auth/staff-login', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email, password, staffCode }),
-    });
-    let data = {};
-    try { data = await response.json(); } catch { /* empty body */ }
-    if (!response.ok) throw new Error(data.error || data.message || 'Unable to sign in as staff.');
-
-    // Real staff-login issues only { message, token, expiresAt }, so rebuild the
-    // user from the database via /me with the fresh token. Demo mode returns the
-    // mock { user, staff } instead.
-    const staffToken = data.token;
-    const staffExpiry = data.expiresAt;
-    const storage = remember ? localStorage : sessionStorage;
-    const otherStorage = remember ? sessionStorage : localStorage;
-
-    let resolvedUser;
-    if (isDemoMode) {
-      resolvedUser = { ...(data.user || {}), role: 'Staff' };
-    } else {
-      const meResponse = await apiFetch('/api/auth/me', {
-        headers: { Authorization: `Bearer ${staffToken}` },
-      });
-      if (!meResponse.ok) throw new Error('Unable to sign in as staff.');
-      const me = await meResponse.json();
-      resolvedUser = {
-        id: me.userId,
-        email: me.email,
-        name: me.name || me.username,
-        phone: me.phone,
-        username: me.username,
-        avatar: (me.email || '').slice(0, 2).toUpperCase(),
-        role: 'Staff',
-      };
-    }
-
-    setUser(resolvedUser);
-    setIsLoggedIn(true);
-    localStorage.removeItem('rentify_user');
-    sessionStorage.removeItem('rentify_user');
-    storage.setItem('rentify_user', JSON.stringify(resolvedUser));
-
-    if (staffToken) {
-      storage.setItem('rentify_access_token', staffToken);
-      otherStorage.removeItem('rentify_access_token');
-    }
-    if (staffExpiry) {
-      storage.setItem('rentify_token_expiry', staffExpiry);
-      otherStorage.removeItem('rentify_token_expiry');
-    }
-    upsertLoginLog(resolvedUser?.email || email, 'lastLogin', new Date().toISOString());
+    return resolvedUser;
   }, []);
 
   const updateUser = useCallback((updates) => {
@@ -534,7 +508,7 @@ export function AppProvider({ children }) {
   const value = useMemo(() => ({
     isLoggedIn, setIsLoggedIn,
     user, setUser, updateUser,
-    login, loginOwner, loginStaff, register, registerOwner, logout,
+    login, loginOwner, register, registerOwner, logout,
     items,
     categories,
     unreadMessageCount,
@@ -549,7 +523,7 @@ export function AppProvider({ children }) {
   }), [
     isLoggedIn, user, items, categories, unreadMessageCount, favorites, rentals,
     notifications, cart, theme,
-    updateUser, login, loginOwner, loginStaff, register, registerOwner, logout,
+    updateUser, login, loginOwner, register, registerOwner, logout,
     refreshUnreadMessageCount, toggleFavorite, isFavorited,
     addRental, updateRental, addNotification, deleteNotification,
     markNotificationRead, markAllNotificationsRead, clearNotifications,

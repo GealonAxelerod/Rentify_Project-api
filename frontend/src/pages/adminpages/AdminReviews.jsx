@@ -1,4 +1,4 @@
-import { useState, useMemo, Fragment } from 'react'
+import { useState, useMemo, useEffect, useCallback, Fragment } from 'react'
 import PropTypes from 'prop-types'
 import {
   Search,
@@ -11,84 +11,11 @@ import {
   Trash2,
   Clock,
   ChevronRight,
+  RefreshCw,
 } from 'lucide-react'
+import { apiFetch } from '../../lib/api'
+import { getApiErrorMessage } from '../../lib/apiErrors'
 import './AdminReviews.css'
-
-// ── Sample Data ─────────────────────────────────────────────
-const REVIEWS = [
-  {
-    id: 'RV-101',
-    customer: 'Mia Reyes',
-    item: 'Sony Alpha 7 III',
-    rating: 5,
-    date: 'Oct 28, 2026',
-    state: 'published',
-    excerpt: 'Excellent camera, very well maintained. Pickup and return were smooth.',
-  },
-  {
-    id: 'RV-102',
-    customer: 'Ana Lim',
-    item: 'Fujifilm X-T4',
-    rating: 5,
-    date: 'Oct 27, 2026',
-    state: 'published',
-    excerpt: 'Great condition, owner was responsive. Highly recommended.',
-  },
-  {
-    id: 'RV-103',
-    customer: 'Luis Tan',
-    item: 'Canon EOS R5',
-    rating: 3,
-    date: 'Oct 25, 2026',
-    state: 'flagged',
-    excerpt: 'Camera was fine but the listed battery count was not accurate.',
-  },
-  {
-    id: 'RV-104',
-    customer: 'Erwin Tuffo',
-    item: 'Epson Printer L3110',
-    rating: 2,
-    date: 'Oct 22, 2026',
-    state: 'hidden',
-    excerpt: 'Arrived later than expected and included no spare cartridge.',
-  },
-  {
-    id: 'RV-105',
-    customer: 'John Doe',
-    item: 'Hexlit Tripod Stand',
-    rating: 1,
-    date: 'Oct 20, 2026',
-    state: 'hidden',
-    excerpt: 'One of the legs was loose out of the box.',
-  },
-  {
-    id: 'RV-106',
-    customer: 'Chinkie Tan',
-    item: 'Neo GT Smartphone',
-    rating: 2,
-    date: 'Oct 18, 2026',
-    state: 'hidden',
-    excerpt: 'Screen showed minor scratches not mentioned in the listing.',
-  },
-  {
-    id: 'RV-107',
-    customer: 'Chinkie Tan',
-    item: 'Neo GT Smartphone',
-    rating: 2,
-    date: 'Oct 12, 2026',
-    state: 'removed',
-    excerpt: 'Removed by the customer after the dispute was resolved.',
-  },
-  {
-    id: 'RV-108',
-    customer: 'Chinkie Tan',
-    item: 'Neo GT Smartphone',
-    rating: 2,
-    date: 'Oct 6, 2026',
-    state: 'removed',
-    excerpt: 'Removed after a moderation report was confirmed.',
-  },
-]
 
 const PAGE_SIZE = 4
 const TABS = [
@@ -100,7 +27,7 @@ const TABS = [
   { key: 'pending',   label: 'Pending' },
 ]
 
-// ── CSV helpers (mirrors AdminOverview) ─────────────────────
+// ── CSV helpers ──────────────────────────────────────────────
 function escapeCsvField(field) {
   if (field === null || field === undefined) return ''
   const str = String(field)
@@ -110,9 +37,7 @@ function escapeCsvField(field) {
   return str
 }
 function buildCsv(headers, rows) {
-  const headerLine = headers.map(escapeCsvField).join(',')
-  const rowLines = rows.map((row) => row.map(escapeCsvField).join(','))
-  return [headerLine, ...rowLines].join('\n')
+  return [headers, ...rows].map(r => r.map(escapeCsvField).join(',')).join('\n')
 }
 function downloadCsv(csvContent, filename) {
   const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' })
@@ -126,7 +51,7 @@ function downloadCsv(csvContent, filename) {
   URL.revokeObjectURL(url)
 }
 
-// ── Small components ───────────────────────────────────────
+// ── Small components ─────────────────────────────────────────
 function Stars({ rating }) {
   return (
     <span className="an-stars" aria-label={`${rating} out of 5`}>
@@ -141,7 +66,6 @@ function Stars({ rating }) {
     </span>
   )
 }
-
 Stars.propTypes = { rating: PropTypes.number.isRequired }
 
 const STATE_META = {
@@ -151,51 +75,115 @@ const STATE_META = {
   removed:   { label: 'Removed',   icon: Trash2 },
   pending:   { label: 'Pending',   icon: Clock },
 }
-// An unknown review state must not break rendering — fall back to the raw
-// state text with no icon.
 const stateMetaOf = state => STATE_META[state] || { label: state || 'Unknown', icon: null }
+
+function formatDate(dateStr) {
+  if (!dateStr) return ''
+  return new Date(dateStr).toLocaleDateString('en-PH', { month: 'short', day: 'numeric', year: 'numeric' })
+}
 
 // ── Main Component ───────────────────────────────────────────
 export default function AdminReviews() {
-  const [activeTab, setActiveTab] = useState('all')
-  const [search, setSearch] = useState('')
+  const [reviews, setReviews]       = useState([])
+  const [loading, setLoading]       = useState(true)
+  const [error, setError]           = useState('')
+  const [updating, setUpdating]     = useState(null) // reviewId being saved
+  const [activeTab, setActiveTab]   = useState('all')
+  const [search, setSearch]         = useState('')
   const [currentPage, setCurrentPage] = useState(1)
-  const [viewing, setViewing] = useState(null)
+  const [viewing, setViewing]       = useState(null)
   const [exportDone, setExportDone] = useState(false)
 
+  // ── Fetch from backend ───────────────────────────────────────
+  const loadReviews = useCallback(async () => {
+    setLoading(true)
+    setError('')
+    try {
+      const res = await apiFetch('/api/admin/reviews')
+      if (!res.ok) throw new Error(await getApiErrorMessage(res, 'Could not load reviews'))
+      const rows = await res.json()
+      setReviews(
+        (Array.isArray(rows) ? rows : []).map(r => ({
+          // Backend returns either `id` (AdminReviewDto) or `reviewId` (Review entity)
+          id:       r.id ?? r.reviewId,
+          customer: r.customerName  || 'Unknown',
+          item:     r.itemTitle     || '—',
+          rating:   r.rating        ?? 0,
+          date:     formatDate(r.createdAt),
+          state:    (r.status       || 'pending').toLowerCase(),
+          excerpt:  r.message       || '',
+          email:    r.customerEmail || '',
+        }))
+      )
+    } catch (err) {
+      setError(err.message || 'Could not load reviews')
+    } finally {
+      setLoading(false)
+    }
+  }, [])
+
+  useEffect(() => { loadReviews() }, [loadReviews])
+
+  // ── Status update ────────────────────────────────────────────
+  async function updateStatus(reviewId, newStatus) {
+    setUpdating(reviewId)
+    try {
+      const res = await apiFetch(`/api/admin/reviews/${reviewId}/status`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ status: newStatus }),
+      })
+      if (!res.ok) throw new Error(await getApiErrorMessage(res, 'Could not update status'))
+      // Update locally so the row reflects the change without a full reload
+      setReviews(prev =>
+        prev.map(r => r.id === reviewId ? { ...r, state: newStatus } : r)
+      )
+      setViewing(null)
+    } catch (err) {
+      setError(err.message || 'Could not update status')
+    } finally {
+      setUpdating(null)
+    }
+  }
+
+  // ── Derived counts ───────────────────────────────────────────
   const counts = useMemo(() => ({
-    all: REVIEWS.length,
-    published: REVIEWS.filter(r => r.state === 'published').length,
-    flagged:   REVIEWS.filter(r => r.state === 'flagged').length,
-    hidden:    REVIEWS.filter(r => r.state === 'hidden').length,
-    removed:   REVIEWS.filter(r => r.state === 'removed').length,
-    pending:   REVIEWS.filter(r => r.state === 'pending').length,
-  }), [])
+    all:       reviews.length,
+    published: reviews.filter(r => r.state === 'published').length,
+    flagged:   reviews.filter(r => r.state === 'flagged').length,
+    hidden:    reviews.filter(r => r.state === 'hidden').length,
+    removed:   reviews.filter(r => r.state === 'removed').length,
+    pending:   reviews.filter(r => r.state === 'pending').length,
+  }), [reviews])
 
   const filtered = useMemo(() => {
-    return REVIEWS.filter(r => {
-      const matchTab = activeTab === 'all' ? true : r.state === activeTab
+    return reviews.filter(r => {
+      const matchTab = activeTab === 'all' || r.state === activeTab
       const q = search.trim().toLowerCase()
       const matchSearch = q === '' ||
         r.customer.toLowerCase().includes(q) ||
         r.item.toLowerCase().includes(q) ||
-        r.id.toLowerCase().includes(q)
+        String(r.id).toLowerCase().includes(q)
       return matchTab && matchSearch
     })
-  }, [activeTab, search])
+  }, [reviews, activeTab, search])
 
-  const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE))
-  const startIndex = (currentPage - 1) * PAGE_SIZE
+  const totalPages  = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE))
+  const startIndex  = (currentPage - 1) * PAGE_SIZE
   const pageReviews = filtered.slice(startIndex, startIndex + PAGE_SIZE)
-  const endIndex = Math.min(startIndex + PAGE_SIZE, filtered.length)
+  const endIndex    = Math.min(startIndex + PAGE_SIZE, filtered.length)
 
   function handleExport() {
-    const rows = filtered.map(r => [r.id, r.customer, r.item, r.rating + '/5', r.date, stateMetaOf(r.state).label, r.excerpt])
+    const rows = filtered.map(r => [r.id, r.customer, r.item, `${r.rating}/5`, r.date, stateMetaOf(r.state).label, r.excerpt])
     const csv = buildCsv(['Review ID', 'Customer', 'Item', 'Rating', 'Date', 'State', 'Customer text'], rows)
     downloadCsv(csv, `rentify-reviews-${activeTab}.csv`)
     setExportDone(true)
     setTimeout(() => setExportDone(false), 2200)
   }
+
+  const avgRating = reviews.length
+    ? (reviews.reduce((s, r) => s + r.rating, 0) / reviews.length).toFixed(1)
+    : '—'
 
   return (
     <div className="an-root">
@@ -215,10 +203,7 @@ export default function AdminReviews() {
               className="an-search"
               placeholder="Search customer, item or review ID"
               value={search}
-              onChange={e => {
-                setSearch(e.target.value)
-                setCurrentPage(1)
-              }}
+              onChange={e => { setSearch(e.target.value); setCurrentPage(1) }}
             />
           </div>
         </div>
@@ -233,18 +218,29 @@ export default function AdminReviews() {
           <div>
             <h2 className="an-queue-title">Moderation queue</h2>
             <p className="an-queue-sub">
-              Marketplace average: <strong>4.8</strong> · {counts.flagged} review needs attention
+              Marketplace average: <strong>{avgRating}</strong> · {counts.flagged} review{counts.flagged !== 1 ? 's' : ''} need{counts.flagged === 1 ? 's' : ''} attention
             </p>
           </div>
         </div>
-        <button
-          className={`an-export-btn${exportDone ? ' an-export-done' : ''}`}
-          onClick={handleExport}
-        >
-          <Download size={15} />
-          {exportDone ? 'Exported' : 'Export'}
-        </button>
+        <div style={{ display: 'flex', gap: '8px' }}>
+          <button className="an-export-btn" onClick={loadReviews} title="Refresh reviews">
+            <RefreshCw size={15} />
+            Refresh
+          </button>
+          <button
+            className={`an-export-btn${exportDone ? ' an-export-done' : ''}`}
+            onClick={handleExport}
+            disabled={loading}
+          >
+            <Download size={15} />
+            {exportDone ? 'Exported' : 'Export'}
+          </button>
+        </div>
       </div>
+
+      {error && (
+        <div className="auth-error" style={{ margin: '0 0 16px' }} role="alert">{error}</div>
+      )}
 
       {/* ── Main card ── */}
       <div className="an-main-card">
@@ -261,10 +257,7 @@ export default function AdminReviews() {
             <button
               key={t.key}
               className={`an-tab${activeTab === t.key ? ' an-tab-active' : ''}`}
-              onClick={() => {
-                setActiveTab(t.key)
-                setCurrentPage(1)
-              }}
+              onClick={() => { setActiveTab(t.key); setCurrentPage(1) }}
             >
               {t.label}
               <span className="an-tab-count">{counts[t.key]}</span>
@@ -285,7 +278,16 @@ export default function AdminReviews() {
               </tr>
             </thead>
             <tbody>
-              {filtered.length === 0 ? (
+              {loading ? (
+                <tr className="an-empty-row">
+                  <td colSpan={5}>
+                    <div className="an-empty">
+                      <RefreshCw size={28} style={{ animation: 'spin 1s linear infinite' }} />
+                      <p>Loading reviews…</p>
+                    </div>
+                  </td>
+                </tr>
+              ) : filtered.length === 0 ? (
                 <tr className="an-empty-row">
                   <td colSpan={5}>
                     <div className="an-empty">
@@ -298,54 +300,109 @@ export default function AdminReviews() {
                 pageReviews.map(r => {
                   const meta = stateMetaOf(r.state)
                   const StateIcon = meta.icon
+                  const isBusy = updating === r.id
                   return (
                     <Fragment key={r.id}>
-                    <tr className="an-row">
-                      <td>
-                        <div className="an-customer-cell">
-                          <strong>{r.customer}</strong>
-                          <span>{r.item} · {r.id}</span>
-                        </div>
-                      </td>
-                      <td>
-                        <div className="an-rating-cell">
-                          <Stars rating={r.rating} />
-                          <span className="an-rating-num">{r.rating}/5</span>
-                        </div>
-                      </td>
-                      <td className="an-date-cell">{r.date}</td>
-                      <td>
-                        <span className={`an-pill an-pill-${r.state || 'pending'}`}>
-                          {StateIcon && <StateIcon size={11} />}
-                          {meta.label}
-                        </span>
-                      </td>
-                      <td>
-                        <div className="an-actions">
-                          {r.state === 'flagged' || r.state === 'hidden' ? (
-                            <button className="an-btn-review" onClick={() => setViewing(viewing === r.id ? null : r.id)}>
-                              Review
-                              <ChevronRight size={13} />
+                      <tr className="an-row">
+                        <td>
+                          <div className="an-customer-cell">
+                            <strong>{r.customer}</strong>
+                            <span>{r.item} · #{r.id}</span>
+                          </div>
+                        </td>
+                        <td>
+                          <div className="an-rating-cell">
+                            <Stars rating={r.rating} />
+                            <span className="an-rating-num">{r.rating}/5</span>
+                          </div>
+                        </td>
+                        <td className="an-date-cell">{r.date}</td>
+                        <td>
+                          <span className={`an-pill an-pill-${r.state || 'pending'}`}>
+                            {StateIcon && <StateIcon size={11} />}
+                            {meta.label}
+                          </span>
+                        </td>
+                        <td>
+                          <div className="an-actions">
+                            {(r.state === 'flagged' || r.state === 'hidden') && (
+                              <button
+                                className="an-btn-review"
+                                onClick={() => setViewing(viewing === r.id ? null : r.id)}
+                                disabled={isBusy}
+                              >
+                                Review
+                                <ChevronRight size={13} />
+                              </button>
+                            )}
+                            <button
+                              className="an-btn-view"
+                              onClick={() => setViewing(viewing === r.id ? null : r.id)}
+                              disabled={isBusy}
+                            >
+                              <Eye size={13} />
+                              {viewing === r.id ? 'Close' : 'View'}
                             </button>
-                          ) : null}
-                          <button className="an-btn-view" onClick={() => setViewing(viewing === r.id ? null : r.id)}>
-                            <Eye size={13} />
-                            View
-                          </button>
-                        </div>
-                      </td>
-                    </tr>
-                    {viewing === r.id && (
-                      <tr key={r.id + '-detail'} className="an-detail-row">
-                        <td colSpan={5}>
-                          <div className="an-detail">
-                            <span className="an-detail-label">Customer-authored text (original)</span>
-                            <p className="an-detail-text">"{r.excerpt}"</p>
                           </div>
                         </td>
                       </tr>
-                    )}
-                  </Fragment>
+
+                      {/* Expandable detail + moderation actions */}
+                      {viewing === r.id && (
+                        <tr key={r.id + '-detail'} className="an-detail-row">
+                          <td colSpan={5}>
+                            <div className="an-detail">
+                              <span className="an-detail-label">Customer-authored text (original)</span>
+                              <p className="an-detail-text">"{r.excerpt || '(no text)'}"</p>
+
+                              {/* Moderation action buttons */}
+                              <div className="an-detail-actions">
+                                {r.state !== 'published' && (
+                                  <button
+                                    className="an-mod-btn an-mod-publish"
+                                    disabled={isBusy}
+                                    onClick={() => updateStatus(r.id, 'published')}
+                                  >
+                                    <ShieldCheck size={13} />
+                                    {isBusy ? 'Saving…' : 'Publish'}
+                                  </button>
+                                )}
+                                {r.state !== 'flagged' && (
+                                  <button
+                                    className="an-mod-btn an-mod-flag"
+                                    disabled={isBusy}
+                                    onClick={() => updateStatus(r.id, 'flagged')}
+                                  >
+                                    <Flag size={13} />
+                                    {isBusy ? 'Saving…' : 'Flag'}
+                                  </button>
+                                )}
+                                {r.state !== 'hidden' && (
+                                  <button
+                                    className="an-mod-btn an-mod-hide"
+                                    disabled={isBusy}
+                                    onClick={() => updateStatus(r.id, 'hidden')}
+                                  >
+                                    <EyeOff size={13} />
+                                    {isBusy ? 'Saving…' : 'Hide'}
+                                  </button>
+                                )}
+                                {r.state !== 'removed' && (
+                                  <button
+                                    className="an-mod-btn an-mod-remove"
+                                    disabled={isBusy}
+                                    onClick={() => updateStatus(r.id, 'removed')}
+                                  >
+                                    <Trash2 size={13} />
+                                    {isBusy ? 'Saving…' : 'Remove'}
+                                  </button>
+                                )}
+                              </div>
+                            </div>
+                          </td>
+                        </tr>
+                      )}
+                    </Fragment>
                   )
                 })
               )}
@@ -362,7 +419,7 @@ export default function AdminReviews() {
           <div className="an-pagination-controls">
             <button
               className="an-page-btn"
-              onClick={() => setCurrentPage(page => Math.max(1, page - 1))}
+              onClick={() => setCurrentPage(p => Math.max(1, p - 1))}
               disabled={currentPage === 1}
             >
               Previous
@@ -370,7 +427,7 @@ export default function AdminReviews() {
             <span className="an-page-num">{currentPage}</span>
             <button
               className="an-page-btn"
-              onClick={() => setCurrentPage(page => Math.min(totalPages, page + 1))}
+              onClick={() => setCurrentPage(p => Math.min(totalPages, p + 1))}
               disabled={currentPage === totalPages}
             >
               Next

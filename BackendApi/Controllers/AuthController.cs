@@ -27,20 +27,6 @@ public class AuthController : ControllerBase
         return Ok(response);
     }
 
-    /// <summary>
-    /// Staff login (email + password + staff code).
-    /// Staff code is sent to the applicant's customer notification when admin creates their account.
-    /// Only accounts created by the admin can log in here.
-    /// </summary>
-    [HttpPost("staff-login")]
-    [EnableRateLimiting("auth")]
-    public async Task<ActionResult<AuthResponse>> StaffLogin([FromBody] StaffLoginRequest request)
-    {
-        var response = await _authService.StaffLoginAsync(request);
-        if (string.IsNullOrEmpty(response.Token)) return Unauthorized(response);
-        return Ok(response);
-    }
-
     /// <summary>Admin-only login. Rejects all non-admin accounts.</summary>
     [HttpPost("admin-login")]
     [EnableRateLimiting("auth")]

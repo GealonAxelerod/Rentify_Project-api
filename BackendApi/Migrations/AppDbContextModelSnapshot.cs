@@ -751,6 +751,9 @@ namespace Rentify_Project_api.Migrations
                         .HasMaxLength(500)
                         .HasColumnType("nvarchar(500)");
 
+                    b.Property<DateTime?>("CreatedAt")
+                        .HasColumnType("datetime2");
+
                     b.Property<int?>("ListingId")
                         .HasColumnType("int");
 

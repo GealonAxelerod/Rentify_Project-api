@@ -30,20 +30,25 @@ public class AdminService : IAdminService
     {
         return await _context.StaffApplications
             .Where(a => a.Status == "pending")
-            .Include(a => a.Applicant)
-            .Include(a => a.Listing)
             .OrderByDescending(a => a.ApplicationId)
             .ToListAsync();
     }
 
-    public async Task<IEnumerable<StaffApplication>> GetAllApplicationsAsync()
+    public async Task<IEnumerable<object>> GetAllApplicationsAsync()
     {
         return await _context.StaffApplications
-            .Include(a => a.Applicant)
-            .Include(a => a.Listing)
-            .Include(a => a.Reviewer)
             .OrderByDescending(a => a.ApplicationId)
-            .ToListAsync();
+            .Select(a => new
+            {
+                a.ApplicationId,
+                a.ApplicantFullName,
+                a.ApplicantEmail,
+                a.Status,
+                a.CreatedAt,
+                a.ReviewedAt,
+                a.UserId,
+            })
+            .ToListAsync<object>();
     }
 
     public async Task<RegisterResponse> ReviewApplicationAsync(int applicationId, ReviewStaffApplicationRequest request)
@@ -87,15 +92,12 @@ public class AdminService : IAdminService
         await _context.Users.AddAsync(staffUser);
         await _context.SaveChangesAsync();
 
-        // Generate staff code and store it hashed
-        string plainStaffCode = GenerateStaffCode();
-
         var staffProfile = new Staff
         {
             StaffId = staffUser.UserId,
             ApplicationId = applicationId,
-            OriginalCustomerUserId = staffUser.UserId, // self — no linked customer in new flow
-            StaffCodeHash = _passwordHasher.HashPassword(staffUser, plainStaffCode),
+            OriginalCustomerUserId = staffUser.UserId,
+            StaffCodeHash = string.Empty, // no staff code required
             CreatedAt = DateTime.UtcNow
         };
         await _context.StaffMembers.AddAsync(staffProfile);
@@ -106,35 +108,15 @@ public class AdminService : IAdminService
         application.ReviewedAt = DateTime.UtcNow;
         await _context.SaveChangesAsync();
 
-        // Send staff code to their email — one tap, fully automatic.
-        // Non-fatal: the DB is already saved, so an email failure (e.g. SMTP
-        // misconfigured) must not surface as a 500 and must not lose the code.
-        try
-        {
-            await _emailService.SendStaffApprovalEmailAsync(
-                application.ApplicantEmail,
-                application.ApplicantFullName,
-                plainStaffCode
-            );
+        // Notify the applicant that their account is ready
+        await NotifyUserAsync(staffUser.UserId, "StaffApproved",
+            $"Your staff application has been approved. You can now sign in with your email and password.",
+            "Staff application approved");
 
-            return new RegisterResponse
-            {
-                Message = $"Application approved. Staff code sent to {application.ApplicantEmail}."
-            };
-        }
-        catch (Exception ex)
+        return new RegisterResponse
         {
-            _logger.LogWarning(ex,
-                "Failed to send staff approval email to {Email}. The staff account was created; " +
-                "staff code (recover only from this log) = {StaffCode}. Resend manually when email is configured.",
-                application.ApplicantEmail, plainStaffCode);
-
-            return new RegisterResponse
-            {
-                Message = $"Application approved, but the staff code email to {application.ApplicantEmail} could not be sent. " +
-                          "The staff account exists — the code was logged server-side; resend it manually when email is configured."
-            };
-        }
+            Message = $"Application approved. {application.ApplicantEmail} can now sign in as staff."
+        };
     }
 
     public async Task<RegisterResponse> ReissueStaffCodeForApplicationAsync(int applicationId)
@@ -301,17 +283,13 @@ public class AdminService : IAdminService
     {
         return await _context.StaffMembers
             .Include(s => s.User)
-            .Include(s => s.Application)
-            .Include(s => s.OriginalCustomer)
             .Select(s => new
             {
-                s.StaffId,
-                StaffEmail = s.User.Email,
-                StaffUserName = s.User.UserName,
-                s.CreatedAt,
-                s.ApplicationId,
-                s.OriginalCustomerUserId,
-                OriginalCustomerEmail = s.OriginalCustomer.Email
+                staffId = s.StaffId,
+                staffEmail = s.User != null ? s.User.Email : string.Empty,
+                staffUserName = s.User != null ? s.User.UserName : string.Empty,
+                createdAt = s.CreatedAt,
+                applicationId = (int?)s.ApplicationId,
             })
             .ToListAsync<object>();
     }

@@ -642,6 +642,9 @@ namespace Rentify_Project_api.Migrations
                     b.Property<DateTime>("CreatedAt")
                         .HasColumnType("datetime2");
 
+                    b.Property<string>("DetailedRatingsJson")
+                        .HasColumnType("nvarchar(max)");
+
                     b.Property<string>("Message")
                         .HasMaxLength(500)
                         .HasColumnType("nvarchar(500)");
@@ -673,26 +676,29 @@ namespace Rentify_Project_api.Migrations
                     b.ToTable("Reviews");
                 });
 
-            modelBuilder.Entity("Rentify_Project_api.Models.Role", b =>
+            modelBuilder.Entity("Rentify_Project_api.Models.ReviewPhoto", b =>
                 {
-                    b.Property<int>("RoleId")
+                    b.Property<int>("PhotoId")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("int");
 
-                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("RoleId"));
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("PhotoId"));
 
-                    b.Property<string>("Description")
-                        .HasMaxLength(255)
-                        .HasColumnType("nvarchar(255)");
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("datetime2");
 
-                    b.Property<string>("Name")
+                    b.Property<int>("ReviewId")
+                        .HasColumnType("int");
+
+                    b.Property<string>("Url")
                         .IsRequired()
-                        .HasMaxLength(255)
-                        .HasColumnType("nvarchar(255)");
+                        .HasColumnType("nvarchar(max)");
 
-                    b.HasKey("RoleId");
+                    b.HasKey("PhotoId");
 
-                    b.ToTable("Roles");
+                    b.HasIndex("ReviewId");
+
+                    b.ToTable("ReviewPhotos");
                 });
 
             modelBuilder.Entity("Rentify_Project_api.Models.Staff", b =>
@@ -1288,6 +1294,17 @@ namespace Rentify_Project_api.Migrations
                     b.Navigation("Reviewer");
                 });
 
+            modelBuilder.Entity("Rentify_Project_api.Models.ReviewPhoto", b =>
+                {
+                    b.HasOne("Rentify_Project_api.Models.Review", "Review")
+                        .WithMany("Photos")
+                        .HasForeignKey("ReviewId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Review");
+                });
+
             modelBuilder.Entity("Rentify_Project_api.Models.Staff", b =>
                 {
                     b.HasOne("Rentify_Project_api.Models.StaffApplication", "Application")
@@ -1419,6 +1436,11 @@ namespace Rentify_Project_api.Migrations
                     b.Navigation("Payments");
 
                     b.Navigation("StatusHistory");
+                });
+
+            modelBuilder.Entity("Rentify_Project_api.Models.Review", b =>
+                {
+                    b.Navigation("Photos");
                 });
 
             modelBuilder.Entity("Rentify_Project_api.Models.User", b =>

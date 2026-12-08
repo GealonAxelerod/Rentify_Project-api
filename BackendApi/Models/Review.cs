@@ -12,10 +12,13 @@ public class Review
     public int? RentalId { get; set; }
     /// <summary>Optional written feedback, max 500 chars (frontend limit).</summary>
     public string? Message { get; set; }
+    /// <summary>JSON blob of the category→stars map the Return &amp; Review page submits (e.g. {"Condition Accuracy":5}).</summary>
+    public string? DetailedRatingsJson { get; set; }
     public DateTime CreatedAt { get; set; }
 
     // Navigation properties
     public User? Reviewer { get; set; }
     public Payment? RentalPayment { get; set; }
     public Rental? Rental { get; set; }
+    public ICollection<ReviewPhoto> Photos { get; set; } = new List<ReviewPhoto>();
 }

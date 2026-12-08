@@ -9,7 +9,6 @@ public class AppDbContext : DbContext
 
     // ─── Identity & roles ─────────────────────────────────────────────────
     public DbSet<User> Users => Set<User>();
-    public DbSet<Role> Roles => Set<Role>();
     public DbSet<Admin> Admins => Set<Admin>();
     public DbSet<Staff> StaffMembers => Set<Staff>();
 
@@ -24,6 +23,7 @@ public class AppDbContext : DbContext
     public DbSet<RentalStatusHistory> RentalStatusHistories => Set<RentalStatusHistory>();
     public DbSet<RentalCancellation> RentalCancellations => Set<RentalCancellation>();
     public DbSet<Review> Reviews => Set<Review>();
+    public DbSet<ReviewPhoto> ReviewPhotos => Set<ReviewPhoto>();
 
     // ─── Money ───────────────────────────────────────────────────────────
     public DbSet<Payment> Payments => Set<Payment>();
@@ -50,15 +50,6 @@ public class AppDbContext : DbContext
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
-        #region Role
-        modelBuilder.Entity<Role>(entity =>
-        {
-            entity.HasKey(r => r.RoleId);
-            entity.Property(r => r.Name).IsRequired().HasMaxLength(255);
-            entity.Property(r => r.Description).HasMaxLength(255);
-        });
-        #endregion
-
         #region User
         modelBuilder.Entity<User>(entity =>
         {
@@ -275,6 +266,18 @@ public class AppDbContext : DbContext
                   .HasForeignKey(rv => rv.RentalId)
                   .OnDelete(DeleteBehavior.Restrict);
             entity.HasIndex(rv => new { rv.RentalId, rv.ReviewerId });
+        });
+        #endregion
+
+        #region ReviewPhoto
+        modelBuilder.Entity<ReviewPhoto>(entity =>
+        {
+            entity.HasKey(rp => rp.PhotoId);
+            entity.Property(rp => rp.Url).IsRequired(); // Unbounded: the client submits data-URLs
+            entity.HasOne(rp => rp.Review)
+                  .WithMany(rv => rv.Photos)
+                  .HasForeignKey(rp => rp.ReviewId)
+                  .OnDelete(DeleteBehavior.Cascade); // Photos die with their review
         });
         #endregion
 

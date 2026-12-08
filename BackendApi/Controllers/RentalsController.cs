@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
@@ -7,7 +8,6 @@ using Rentify_Project_api.Models;
 using Rentify_Project_api.Services;
 
 namespace Rentify_Project_api.Controllers;
-
 [ApiController]
 [Authorize]
 [Route("api/[controller]")]
@@ -414,8 +414,8 @@ public class RentalsController : ControllerBase
     // ── Customer-side review submission ("Return & Review" page) ────────
     /// <summary>
     /// POST /api/rentals/{id}/review — the ReturnReview form. One review per
-    /// rental (409 otherwise). The table stores only the overall rating +
-    /// text; detailedRatings/photos are accepted but not persisted.
+    /// rental (409 otherwise). Persists the overall rating, text, the
+    /// detailedRatings map (as JSON) and the submitted photos.
     /// </summary>
     [Authorize("UserOrAdmin")]
     [HttpPost("{id}/review")]
@@ -444,8 +444,17 @@ public class RentalsController : ControllerBase
             ReviewerId = rental.CustomerUserId,
             RentalId = id,
             Message = request.ReviewText,
+            DetailedRatingsJson = request.DetailedRatings != null
+                ? JsonSerializer.Serialize(request.DetailedRatings)
+                : null,
             CreatedAt = DateTime.UtcNow
         };
+        if (request.Photos is { Count: > 0 })
+        {
+            var now = DateTime.UtcNow;
+            foreach (var photo in request.Photos)
+                review.Photos.Add(new ReviewPhoto { Url = photo, CreatedAt = now });
+        }
         _context.Reviews.Add(review);
         await _context.SaveChangesAsync();
 

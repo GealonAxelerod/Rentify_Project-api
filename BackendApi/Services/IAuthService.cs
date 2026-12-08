@@ -11,6 +11,10 @@ public interface IAuthService
     Task<AuthResponse> StaffLoginAsync(StaffLoginRequest request);
     Task LogoutAsync(int userId);
 
+    // ── Account management ──────────────────────────────────────────────
+    Task<RegisterResponse> ChangePasswordAsync(int userId, ChangePasswordRequest request);
+    Task<RegisterResponse> DeleteAccountAsync(int userId, DeleteAccountRequest request);
+
     // ── Registration ─────────────────────────────────────────────────────
     Task<RegisterResponse> RegisterAsync(RegisterRequest request);
     Task<RegisterResponse> RegisterAdminAsync(RegisterAdminRequest request);

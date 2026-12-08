@@ -39,12 +39,14 @@ public class AppDbContext : DbContext
     public DbSet<Message> Messages => Set<Message>();
     public DbSet<Notification> Notifications => Set<Notification>();
     public DbSet<NotificationType> NotificationTypes => Set<NotificationType>();
+    public DbSet<SupportRequest> SupportRequests => Set<SupportRequest>();
 
     // ─── Logs & security ─────────────────────────────────────────────────
     public DbSet<ActivityLog> ActivityLogs => Set<ActivityLog>();
     public DbSet<ChatHistory> ChatHistories => Set<ChatHistory>();
     public DbSet<ChallengeLog> ChallengeLogs => Set<ChallengeLog>();
     public DbSet<PasswordResetOtp> PasswordResetOtps => Set<PasswordResetOtp>();
+    public DbSet<UserPreferences> UserPreferences => Set<UserPreferences>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -419,6 +421,33 @@ public class AppDbContext : DbContext
                   .WithMany()
                   .HasForeignKey(o => o.UserId)
                   .OnDelete(DeleteBehavior.Cascade); // OTPs die with the user
+        });
+        #endregion
+
+        #region UserPreferences
+        modelBuilder.Entity<UserPreferences>(entity =>
+        {
+            entity.HasKey(p => p.UserId);
+            entity.HasOne(p => p.User)
+                  .WithOne(u => u.Preferences)
+                  .HasForeignKey<UserPreferences>(p => p.UserId)
+                  .OnDelete(DeleteBehavior.Cascade); // Preferences die with the user
+        });
+        #endregion
+
+        #region SupportRequest
+        modelBuilder.Entity<SupportRequest>(entity =>
+        {
+            entity.HasKey(sr => sr.RequestId);
+            entity.Property(sr => sr.Category).IsRequired().HasMaxLength(255);
+            entity.Property(sr => sr.Subject).IsRequired().HasMaxLength(255);
+            entity.Property(sr => sr.Message).IsRequired();
+            entity.Property(sr => sr.Status).HasMaxLength(255);
+            entity.HasOne(sr => sr.User)
+                  .WithMany(u => u.SupportRequests)
+                  .HasForeignKey(sr => sr.UserId)
+                  .OnDelete(DeleteBehavior.Restrict)
+                  .IsRequired(false); // Audit history survives user soft-deletion
         });
         #endregion
     }

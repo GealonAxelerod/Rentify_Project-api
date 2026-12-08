@@ -1,0 +1,251 @@
+using System.IdentityModel.Tokens.Jwt;
+using System.Text.Json;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.EntityFrameworkCore;
+using Rentify_Project_api.Data;
+using Rentify_Project_api.DTO.Incoming;
+using Rentify_Project_api.Models;
+
+namespace Rentify_Project_api.Controllers;
+
+/// <summary>
+/// Customer self-service settings cluster (route api/user — distinct from the
+/// admin-only UsersController at api/users). Every action is scoped to the
+/// JWT sub claim; preferences live in the UserPreferences table (one row per
+/// user, upserted by each PUT).
+/// </summary>
+[Route("api/user")]
+[ApiController]
+[Authorize]
+public class UserController : ControllerBase
+{
+    private readonly AppDbContext _context;
+
+    public UserController(AppDbContext context) => _context = context;
+
+    /// <summary>PUT /api/user/activity-status — toggle the online/offline status.</summary>
+    [HttpPut("activity-status")]
+    public async Task<IActionResult> UpdateActivityStatus([FromBody] ActivityStatusRequest request)
+    {
+        if (!ModelState.IsValid) return BadRequest(ModelState);
+        if (!int.TryParse(User.FindFirst(JwtRegisteredClaimNames.Sub)?.Value, out var userId))
+            return Unauthorized();
+
+        var prefs = await GetOrCreatePreferencesAsync(userId);
+        prefs.ActivityStatus = request.Status;
+        prefs.ActivityStatusMessage = request.CustomMessage;
+        prefs.ActivityStatusVisibility = request.Visibility;
+
+        await _context.SaveChangesAsync();
+        return Ok(new { message = "Activity status updated." });
+    }
+
+    /// <summary>PUT /api/user/data-permissions — the seven data &amp; permission flags.</summary>
+    [HttpPut("data-permissions")]
+    public async Task<IActionResult> UpdateDataPermissions([FromBody] DataPermissionsRequest request)
+    {
+        if (!ModelState.IsValid) return BadRequest(ModelState);
+        if (!int.TryParse(User.FindFirst(JwtRegisteredClaimNames.Sub)?.Value, out var userId))
+            return Unauthorized();
+
+        var prefs = await GetOrCreatePreferencesAsync(userId);
+        prefs.UsageAnalytics = request.UsageAnalytics;
+        prefs.CrashReporting = request.CrashReporting;
+        prefs.PersonalizedExperience = request.PersonalizedExperience;
+        prefs.MarketingEmails = request.MarketingEmails;
+        prefs.ThirdPartySharing = request.ThirdPartySharing;
+        prefs.LocationTracking = request.LocationTracking;
+        prefs.ContactSync = request.ContactSync;
+
+        await _context.SaveChangesAsync();
+        return Ok(new { message = "Data permissions updated." });
+    }
+
+    /// <summary>PUT /api/user/notification-preferences — 13 channel flags + quiet hours.</summary>
+    [HttpPut("notification-preferences")]
+    public async Task<IActionResult> UpdateNotificationPreferences([FromBody] NotificationPreferencesRequest request)
+    {
+        if (!ModelState.IsValid) return BadRequest(ModelState);
+        if (!int.TryParse(User.FindFirst(JwtRegisteredClaimNames.Sub)?.Value, out var userId))
+            return Unauthorized();
+
+        var prefs = await GetOrCreatePreferencesAsync(userId);
+        prefs.PushRentalUpdates = request.PushRentalUpdates;
+        prefs.PushMessages = request.PushMessages;
+        prefs.PushOffers = request.PushOffers;
+        prefs.PushReminders = request.PushReminders;
+        prefs.PushPromotions = request.PushPromotions;
+        prefs.EmailRentalUpdates = request.EmailRentalUpdates;
+        prefs.EmailMessages = request.EmailMessages;
+        prefs.EmailOffers = request.EmailOffers;
+        prefs.EmailReminders = request.EmailReminders;
+        prefs.EmailPromotions = request.EmailPromotions;
+        prefs.EmailWeeklyDigest = request.EmailWeeklyDigest;
+        prefs.SmsRentalUpdates = request.SmsRentalUpdates;
+        prefs.SmsUrgentOnly = request.SmsUrgentOnly;
+        prefs.QuietHoursStart = request.QuietHours?.Start;
+        prefs.QuietHoursEnd = request.QuietHours?.End;
+
+        await _context.SaveChangesAsync();
+        return Ok(new { message = "Notification preferences updated." });
+    }
+
+    /// <summary>PUT /api/user/privacy-settings — the privacy page's ten fields.</summary>
+    [HttpPut("privacy-settings")]
+    public async Task<IActionResult> UpdatePrivacySettings([FromBody] PrivacySettingsRequest request)
+    {
+        if (!ModelState.IsValid) return BadRequest(ModelState);
+        if (!int.TryParse(User.FindFirst(JwtRegisteredClaimNames.Sub)?.Value, out var userId))
+            return Unauthorized();
+
+        var prefs = await GetOrCreatePreferencesAsync(userId);
+        prefs.ProfileVisibility = request.ProfileVisibility;
+        prefs.ShowRentalHistory = request.ShowRentalHistory;
+        prefs.ShowReviews = request.ShowReviews;
+        prefs.ShowFavorites = request.ShowFavorites;
+        prefs.ShowLocation = request.ShowLocation;
+        prefs.AllowMessagesFrom = request.AllowMessagesFrom;
+        prefs.PrivacyActivityStatus = request.ActivityStatus;
+        prefs.PrivacySearchIndexing = request.SearchIndexing;
+        prefs.PrivacyAnalyticsTracking = request.AnalyticsTracking;
+        prefs.PrivacyPersonalizedAds = request.PersonalizedAds;
+
+        await _context.SaveChangesAsync();
+        return Ok(new { message = "Privacy settings updated." });
+    }
+
+    /// <summary>
+    /// POST /api/user/export — Download Data page. Returns a JSON blob
+    /// (application/octet-stream attachment) with the selected datasets:
+    /// profile, rentals, reviews, messages, activity.
+    /// </summary>
+    [HttpPost("export")]
+    public async Task<IActionResult> Export([FromBody] ExportRequest request)
+    {
+        if (!ModelState.IsValid) return BadRequest(ModelState);
+        if (!int.TryParse(User.FindFirst(JwtRegisteredClaimNames.Sub)?.Value, out var userId))
+            return Unauthorized();
+
+        var datasets = new Dictionary<string, object?>();
+        foreach (var name in request.Datasets.Distinct())
+            datasets[name] = await BuildDatasetAsync(userId, name);
+
+        var payload = new
+        {
+            exportedAt = DateTime.UtcNow,
+            userId,
+            datasets
+        };
+
+        var json = JsonSerializer.SerializeToUtf8Bytes(payload, new JsonSerializerOptions
+        {
+            WriteIndented = true,
+            DefaultIgnoreCondition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull
+        });
+        return File(json, "application/json", $"rentify-export-{DateTime.UtcNow:yyyy-MM-dd}.json");
+    }
+
+    // ── Private helpers ──────────────────────────────────────────────────
+
+    private async Task<UserPreferences> GetOrCreatePreferencesAsync(int userId)
+    {
+        var prefs = await _context.UserPreferences.FirstOrDefaultAsync(p => p.UserId == userId);
+        if (prefs == null)
+        {
+            prefs = new UserPreferences { UserId = userId };
+            _context.UserPreferences.Add(prefs);
+        }
+        prefs.UpdatedAt = DateTime.UtcNow;
+        return prefs;
+    }
+
+    private async Task<object?> BuildDatasetAsync(int userId, string name)
+    {
+        switch (name)
+        {
+            case "profile":
+                var user = await _context.Users
+                    .Include(u => u.Customer)
+                    .FirstOrDefaultAsync(u => u.UserId == userId);
+                var prefs = await _context.UserPreferences.FirstOrDefaultAsync(p => p.UserId == userId);
+                if (user == null) return null;
+                return new
+                {
+                    user.UserId,
+                    user.Email,
+                    user.UserName,
+                    user.LoginType,
+                    user.CreatedAt,
+                    customer = user.Customer == null ? null : new
+                    {
+                        user.Customer!.FirstName,
+                        user.Customer.LastName,
+                        user.Customer.Phone
+                    },
+                    preferences = prefs
+                };
+
+            case "rentals":
+                var rentals = await _context.Rentals
+                    .Include(r => r.Listing)
+                    .Where(r => r.CustomerUserId == userId)
+                    .OrderByDescending(r => r.CreatedAt)
+                    .ToListAsync();
+                return rentals.Select(r => new
+                {
+                    r.RentalId,
+                    listingTitle = r.Listing.Title,
+                    r.Channel,
+                    r.StartDate,
+                    r.EndDate,
+                    r.Status,
+                    r.TrackingNumber,
+                    r.CreatedAt
+                });
+
+            case "reviews":
+                var reviews = await _context.Reviews
+                    .Where(rv => rv.ReviewerId == userId)
+                    .OrderByDescending(rv => rv.CreatedAt)
+                    .ToListAsync();
+                return reviews.Select(rv => new
+                {
+                    rv.ReviewId,
+                    rv.Rating,
+                    rv.Message,
+                    rv.CreatedAt
+                });
+
+            case "messages":
+                var messages = await _context.Messages
+                    .Where(m => m.SenderId == userId || m.RecipientId == userId)
+                    .OrderByDescending(m => m.CreatedAt)
+                    .ToListAsync();
+                return messages.Select(m => new
+                {
+                    m.MessageId,
+                    m.SenderId,
+                    m.RecipientId,
+                    m.MessageText,
+                    m.CreatedAt
+                });
+
+            case "activity":
+                var activity = await _context.ActivityLogs
+                    .Where(al => al.UserId == userId)
+                    .OrderByDescending(al => al.OccurredAt)
+                    .ToListAsync();
+                return activity.Select(al => new
+                {
+                    al.Action,
+                    al.EntityType,
+                    al.EntityId,
+                    al.OccurredAt
+                });
+
+            default:
+                return null;
+        }
+    }
+}

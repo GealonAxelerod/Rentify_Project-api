@@ -805,6 +805,45 @@ namespace Rentify_Project_api.Migrations
                     b.ToTable("StaffAssignments");
                 });
 
+            modelBuilder.Entity("Rentify_Project_api.Models.SupportRequest", b =>
+                {
+                    b.Property<int>("RequestId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("RequestId"));
+
+                    b.Property<string>("Category")
+                        .IsRequired()
+                        .HasMaxLength(255)
+                        .HasColumnType("nvarchar(255)");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("Message")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<string>("Status")
+                        .HasMaxLength(255)
+                        .HasColumnType("nvarchar(255)");
+
+                    b.Property<string>("Subject")
+                        .IsRequired()
+                        .HasMaxLength(255)
+                        .HasColumnType("nvarchar(255)");
+
+                    b.Property<int?>("UserId")
+                        .HasColumnType("int");
+
+                    b.HasKey("RequestId");
+
+                    b.HasIndex("UserId");
+
+                    b.ToTable("SupportRequests");
+                });
+
             modelBuilder.Entity("Rentify_Project_api.Models.User", b =>
                 {
                     b.Property<int>("UserId")
@@ -844,6 +883,132 @@ namespace Rentify_Project_api.Migrations
                         .IsUnique();
 
                     b.ToTable("Users");
+                });
+
+            modelBuilder.Entity("Rentify_Project_api.Models.UserPreferences", b =>
+                {
+                    b.Property<int>("UserId")
+                        .HasColumnType("int");
+
+                    b.Property<string>("ActivityStatus")
+                        .HasMaxLength(16)
+                        .HasColumnType("nvarchar(16)");
+
+                    b.Property<string>("ActivityStatusMessage")
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
+
+                    b.Property<string>("ActivityStatusVisibility")
+                        .HasMaxLength(16)
+                        .HasColumnType("nvarchar(16)");
+
+                    b.Property<string>("AllowMessagesFrom")
+                        .HasMaxLength(16)
+                        .HasColumnType("nvarchar(16)");
+
+                    b.Property<bool?>("ContactSync")
+                        .HasColumnType("bit");
+
+                    b.Property<bool?>("CrashReporting")
+                        .HasColumnType("bit");
+
+                    b.Property<bool?>("EmailMessages")
+                        .HasColumnType("bit");
+
+                    b.Property<bool?>("EmailOffers")
+                        .HasColumnType("bit");
+
+                    b.Property<bool?>("EmailPromotions")
+                        .HasColumnType("bit");
+
+                    b.Property<bool?>("EmailReminders")
+                        .HasColumnType("bit");
+
+                    b.Property<bool?>("EmailRentalUpdates")
+                        .HasColumnType("bit");
+
+                    b.Property<bool?>("EmailWeeklyDigest")
+                        .HasColumnType("bit");
+
+                    b.Property<bool?>("LocationTracking")
+                        .HasColumnType("bit");
+
+                    b.Property<bool?>("MarketingEmails")
+                        .HasColumnType("bit");
+
+                    b.Property<bool?>("PersonalizedExperience")
+                        .HasColumnType("bit");
+
+                    b.Property<bool?>("PrivacyActivityStatus")
+                        .HasColumnType("bit");
+
+                    b.Property<bool?>("PrivacyAnalyticsTracking")
+                        .HasColumnType("bit");
+
+                    b.Property<bool?>("PrivacyPersonalizedAds")
+                        .HasColumnType("bit");
+
+                    b.Property<bool?>("PrivacySearchIndexing")
+                        .HasColumnType("bit");
+
+                    b.Property<string>("ProfileVisibility")
+                        .HasMaxLength(16)
+                        .HasColumnType("nvarchar(16)");
+
+                    b.Property<bool?>("PushMessages")
+                        .HasColumnType("bit");
+
+                    b.Property<bool?>("PushOffers")
+                        .HasColumnType("bit");
+
+                    b.Property<bool?>("PushPromotions")
+                        .HasColumnType("bit");
+
+                    b.Property<bool?>("PushReminders")
+                        .HasColumnType("bit");
+
+                    b.Property<bool?>("PushRentalUpdates")
+                        .HasColumnType("bit");
+
+                    b.Property<string>("QuietHoursEnd")
+                        .HasMaxLength(5)
+                        .HasColumnType("nvarchar(5)");
+
+                    b.Property<string>("QuietHoursStart")
+                        .HasMaxLength(5)
+                        .HasColumnType("nvarchar(5)");
+
+                    b.Property<bool?>("ShowFavorites")
+                        .HasColumnType("bit");
+
+                    b.Property<string>("ShowLocation")
+                        .HasMaxLength(16)
+                        .HasColumnType("nvarchar(16)");
+
+                    b.Property<bool?>("ShowRentalHistory")
+                        .HasColumnType("bit");
+
+                    b.Property<bool?>("ShowReviews")
+                        .HasColumnType("bit");
+
+                    b.Property<bool?>("SmsRentalUpdates")
+                        .HasColumnType("bit");
+
+                    b.Property<bool?>("SmsUrgentOnly")
+                        .HasColumnType("bit");
+
+                    b.Property<bool?>("ThirdPartySharing")
+                        .HasColumnType("bit");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<bool?>("UsageAnalytics")
+                        .HasColumnType("bit");
+
+                    b.HasKey("UserId");
+
+                    b.ToTable("UserPreferences");
                 });
 
             modelBuilder.Entity("Rentify_Project_api.Models.ActivityLog", b =>
@@ -1193,6 +1358,27 @@ namespace Rentify_Project_api.Migrations
                     b.Navigation("StaffUser");
                 });
 
+            modelBuilder.Entity("Rentify_Project_api.Models.SupportRequest", b =>
+                {
+                    b.HasOne("Rentify_Project_api.Models.User", "User")
+                        .WithMany("SupportRequests")
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.Navigation("User");
+                });
+
+            modelBuilder.Entity("Rentify_Project_api.Models.UserPreferences", b =>
+                {
+                    b.HasOne("Rentify_Project_api.Models.User", "User")
+                        .WithOne("Preferences")
+                        .HasForeignKey("Rentify_Project_api.Models.UserPreferences", "UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("User");
+                });
+
             modelBuilder.Entity("Rentify_Project_api.Models.Category", b =>
                 {
                     b.Navigation("Listings");
@@ -1259,6 +1445,8 @@ namespace Rentify_Project_api.Migrations
 
                     b.Navigation("PaymentMethods");
 
+                    b.Navigation("Preferences");
+
                     b.Navigation("ReceivedMessages");
 
                     b.Navigation("RentalCancellations");
@@ -1274,6 +1462,8 @@ namespace Rentify_Project_api.Migrations
                     b.Navigation("StaffAssignments");
 
                     b.Navigation("StatusHistory");
+
+                    b.Navigation("SupportRequests");
                 });
 #pragma warning restore 612, 618
         }

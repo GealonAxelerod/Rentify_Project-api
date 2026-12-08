@@ -100,6 +100,58 @@ public class AuthService : IAuthService
         if (customer != null) { customer.Status = false; await _context.SaveChangesAsync(); }
     }
 
+    // ── Account management (customer settings pages) ────────────────────
+
+    public async Task<RegisterResponse> ChangePasswordAsync(int userId, ChangePasswordRequest request)
+    {
+        var user = await _context.Users.FirstOrDefaultAsync(u => u.UserId == userId);
+        if (user == null)
+            return new RegisterResponse { Message = "User not found." };
+
+        if (!VerifyPassword(user, request.CurrentPassword))
+            return new RegisterResponse { Message = "Current password is incorrect." };
+
+        user.PasswordHash = _passwordHasher.HashPassword(user, request.NewPassword);
+        await _context.SaveChangesAsync();
+
+        return new RegisterResponse { Message = "Password changed successfully." };
+    }
+
+    public async Task<RegisterResponse> DeleteAccountAsync(int userId, DeleteAccountRequest request)
+    {
+        var user = await _context.Users.FirstOrDefaultAsync(u => u.UserId == userId);
+        if (user == null)
+            return new RegisterResponse { Message = "User not found." };
+
+        // Soft delete: nearly every user→child FK is Restrict, so a hard
+        // row removal is impossible without destructive cleanup. Deactivate
+        // the account (login is blocked by the IsActive check) and leave the
+        // audit trail intact.
+        user.IsActive = false;
+        await _context.ActivityLogs.AddAsync(new ActivityLog
+        {
+            UserId = user.UserId,
+            Action = "AccountDeletion",
+            EntityType = "User",
+            EntityId = user.UserId,
+            OccurredAt = DateTime.UtcNow
+        });
+        if (request.Reason != null)
+            await _context.ChatHistories.AddAsync(new ChatHistory
+            {
+                UserId = user.UserId,
+                Action = $"Account deleted: {request.Reason}",
+                CreatedAt = DateTime.UtcNow
+            });
+
+        var customer = await _context.Customers.FirstOrDefaultAsync(c => c.CustomerId == userId);
+        if (customer != null) customer.Status = false;
+
+        await _context.SaveChangesAsync();
+
+        return new RegisterResponse { Message = "Your account has been deactivated." };
+    }
+
     // ── Registration ─────────────────────────────────────────────────────
 
     public async Task<RegisterResponse> RegisterAsync(RegisterRequest request)

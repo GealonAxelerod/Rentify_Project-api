@@ -354,6 +354,104 @@ public class RentalsController : ControllerBase
         return StatusCode(StatusCodes.Status201Created, ToReviewResponse(review));
     }
 
+    // ── Customer-side cancellation ("My Rentals" page) ─────────────────
+    /// <summary>
+    /// Cancel the caller's own rental. Writes a RentalCancellation row, moves
+    /// the rental to "cancelled" (with a status-history entry), and returns
+    /// the shape My Rentals reads back: { status, cancelledAt,
+    /// cancellationReason }.
+    /// </summary>
+    [Authorize("UserOrAdmin")]
+    [HttpPost("{id}/cancel")]
+    public async Task<IActionResult> Cancel(int id, [FromBody] CancelRentalRequest? request)
+    {
+        if (!int.TryParse(User.FindFirst("sub")?.Value, out var sub))
+            return Unauthorized();
+
+        var rental = await _context.Rentals.FirstOrDefaultAsync(r => r.RentalId == id);
+        if (rental == null) return NotFound();
+
+        // A customer may only cancel their own rental; an admin may act on any.
+        if (!User.HasClaim(c => c.Type == "role" && c.Value == "Admin")
+            && rental.CustomerUserId != sub)
+            return Forbid();
+
+        if (rental.Status == "cancelled")
+            return Conflict(new { error = "This rental has already been cancelled" });
+
+        var cancelledAt = DateTime.UtcNow;
+        var reason = request?.Reason;
+
+        _context.RentalCancellations.Add(new RentalCancellation
+        {
+            RentalId = id,
+            CancelledByUserId = sub,
+            Reason = reason,
+            CancelledAt = cancelledAt
+        });
+
+        var oldStatus = rental.Status;
+        rental.Status = "cancelled";
+        _context.RentalStatusHistories.Add(new RentalStatusHistory
+        {
+            RentalId = id,
+            OldStatus = oldStatus,
+            NewStatus = "cancelled",
+            ChangedBy = sub,
+            ChangedAt = cancelledAt
+        });
+        await _context.SaveChangesAsync();
+
+        return Ok(new
+        {
+            rental.RentalId,
+            status = "cancelled",
+            cancelledAt,
+            cancellationReason = reason
+        });
+    }
+
+    // ── Customer-side review submission ("Return & Review" page) ────────
+    /// <summary>
+    /// POST /api/rentals/{id}/review — the ReturnReview form. One review per
+    /// rental (409 otherwise). The table stores only the overall rating +
+    /// text; detailedRatings/photos are accepted but not persisted.
+    /// </summary>
+    [Authorize("UserOrAdmin")]
+    [HttpPost("{id}/review")]
+    public async Task<IActionResult> SubmitReview(int id, [FromBody] RentalReviewSubmitRequest request)
+    {
+        if (!ModelState.IsValid) return BadRequest(ModelState);
+        if (!int.TryParse(User.FindFirst("sub")?.Value, out var sub))
+            return Unauthorized();
+
+        var rental = await _context.Rentals.FirstOrDefaultAsync(r => r.RentalId == id);
+        if (rental == null) return NotFound();
+
+        if (!User.HasClaim(c => c.Type == "role" && c.Value == "Admin")
+            && rental.CustomerUserId != sub)
+            return Forbid();
+
+        var existing = await _context.Reviews
+            .AnyAsync(rv => rv.RentalId == id && rv.ReviewerId == sub);
+        if (existing)
+            return Conflict(new { error = "A review already exists for this rental" });
+
+        var review = new Review
+        {
+            Rating = request.Rating,
+            Status = "pending",
+            ReviewerId = rental.CustomerUserId,
+            RentalId = id,
+            Message = request.ReviewText,
+            CreatedAt = DateTime.UtcNow
+        };
+        _context.Reviews.Add(review);
+        await _context.SaveChangesAsync();
+
+        return StatusCode(StatusCodes.Status201Created, ToReviewResponse(review));
+    }
+
     /// <summary>
     /// The customer-review shape the My Rentals page reads:
     /// { id, rentalId, customerId, rating, message, submittedAt }.

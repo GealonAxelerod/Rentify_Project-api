@@ -178,6 +178,45 @@ public class AuthController : ControllerBase
         });
     }
 
+    // ── Account management (customer settings pages) ────────────────────
+
+    /// <summary>
+    /// Change the caller's password. Wrong current password → 400 with a
+    /// message the settings page can display.
+    /// </summary>
+    [Authorize]
+    [HttpPost("change-password")]
+    public async Task<ActionResult<RegisterResponse>> ChangePassword([FromBody] ChangePasswordRequest request)
+    {
+        if (!ModelState.IsValid) return BadRequest(ModelState);
+        if (!int.TryParse(User.FindFirst(JwtRegisteredClaimNames.Sub)?.Value, out var userId))
+            return Unauthorized();
+        var response = await _authService.ChangePasswordAsync(userId, request);
+        if (response.Message.Contains("incorrect", StringComparison.OrdinalIgnoreCase))
+            return BadRequest(response);
+        if (response.Message.Contains("not found", StringComparison.OrdinalIgnoreCase))
+            return NotFound(response);
+        return Ok(response);
+    }
+
+    /// <summary>
+    /// Deactivate the caller's account (soft delete — hard removal is blocked
+    /// by Restrict FKs on the child tables). The reason is optional and is
+    /// recorded in the audit trail.
+    /// </summary>
+    [Authorize]
+    [HttpDelete("delete-account")]
+    public async Task<ActionResult<RegisterResponse>> DeleteAccount([FromBody] DeleteAccountRequest request)
+    {
+        if (!ModelState.IsValid) return BadRequest(ModelState);
+        if (!int.TryParse(User.FindFirst(JwtRegisteredClaimNames.Sub)?.Value, out var userId))
+            return Unauthorized();
+        var response = await _authService.DeleteAccountAsync(userId, request);
+        if (response.Message.Contains("not found", StringComparison.OrdinalIgnoreCase))
+            return NotFound(response);
+        return Ok(response);
+    }
+
     // ── CSRF ────────────────────────────────────────────────────────────
 
     /// <summary>

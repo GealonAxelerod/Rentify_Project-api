@@ -41,4 +41,6 @@ public class User
     public ICollection<ActivityLog>? ActivityLogs { get; set; }
     public ICollection<ChatHistory>? ChatHistory { get; set; }
     public ICollection<ChallengeLog>? ChallengeLogs { get; set; }
+    public UserPreferences? Preferences { get; set; }
+    public ICollection<SupportRequest>? SupportRequests { get; set; }
 }

@@ -397,6 +397,96 @@ async function mockApiFetch(url, options = {}) {
     return jsonResponse(updatedRequest)
   }
 
+  if (requestUrl.pathname === '/api/admin/overview/stats' && method === 'GET') {
+    return jsonResponse({
+      totalEarnings: 42350,
+      activeRentals: 3,
+      listedItems: 8,
+      pendingRequests: 2,
+      requestsPerWeek: 4,
+      avgProcessTimeHours: 2,
+    })
+  }
+
+  if (requestUrl.pathname === '/api/admin/overview/recent-activity' && method === 'GET') {
+    return jsonResponse([
+      { id: 1, type: 'booking',  description: 'New rental request: Canon EOS R5 by Dana Cruz',      timestamp: new Date(Date.now() - 3600000).toISOString() },
+      { id: 2, type: 'payment',  description: 'Payment received: ₱135 for Canon EOS R5',            timestamp: new Date(Date.now() - 7200000).toISOString() },
+      { id: 3, type: 'review',   description: 'New review: 5/5 stars for PlayStation 5',            timestamp: new Date(Date.now() - 86400000).toISOString() },
+    ])
+  }
+
+  if (requestUrl.pathname === '/api/admin/overview/revenue-by-category' && method === 'GET') {
+    return jsonResponse([
+      { category: 'Cameras',   revenue: 25410 },
+      { category: 'Gaming',    revenue: 10588 },
+      { category: 'Tools',     revenue: 4352  },
+    ])
+  }
+
+  if (requestUrl.pathname === '/api/admin/overview/monthly-earnings' && method === 'GET') {
+    const now = new Date()
+    return jsonResponse([
+      { month: new Date(now.getFullYear(), now.getMonth() - 5, 1).toLocaleString('en', { month: 'short', year: 'numeric' }), revenue: 5200 },
+      { month: new Date(now.getFullYear(), now.getMonth() - 4, 1).toLocaleString('en', { month: 'short', year: 'numeric' }), revenue: 7800 },
+      { month: new Date(now.getFullYear(), now.getMonth() - 3, 1).toLocaleString('en', { month: 'short', year: 'numeric' }), revenue: 6400 },
+      { month: new Date(now.getFullYear(), now.getMonth() - 2, 1).toLocaleString('en', { month: 'short', year: 'numeric' }), revenue: 9100 },
+      { month: new Date(now.getFullYear(), now.getMonth() - 1, 1).toLocaleString('en', { month: 'short', year: 'numeric' }), revenue: 8350 },
+      { month: new Date(now.getFullYear(), now.getMonth(),     1).toLocaleString('en', { month: 'short', year: 'numeric' }), revenue: 5500 },
+    ])
+  }
+
+  if (requestUrl.pathname === '/api/admin/earnings' && method === 'GET') {
+    const now = new Date()
+    return jsonResponse({
+      totalEarnings: 42350,
+      activeRentals: 3,
+      completedRentals: 14,
+      cancelledRentals: 2,
+      revenueByCategory: [
+        { category: 'Cameras', revenue: 25410 },
+        { category: 'Gaming',  revenue: 10588 },
+        { category: 'Tools',   revenue: 4352  },
+        { category: 'Drones',  revenue: 2000  },
+      ],
+      monthlyEarnings: [
+        { month: new Date(now.getFullYear(), now.getMonth() - 5, 1).toLocaleString('en', { month: 'short', year: 'numeric' }), revenue: 5200 },
+        { month: new Date(now.getFullYear(), now.getMonth() - 4, 1).toLocaleString('en', { month: 'short', year: 'numeric' }), revenue: 7800 },
+        { month: new Date(now.getFullYear(), now.getMonth() - 3, 1).toLocaleString('en', { month: 'short', year: 'numeric' }), revenue: 6400 },
+        { month: new Date(now.getFullYear(), now.getMonth() - 2, 1).toLocaleString('en', { month: 'short', year: 'numeric' }), revenue: 9100 },
+        { month: new Date(now.getFullYear(), now.getMonth() - 1, 1).toLocaleString('en', { month: 'short', year: 'numeric' }), revenue: 8350 },
+        { month: new Date(now.getFullYear(), now.getMonth(),     1).toLocaleString('en', { month: 'short', year: 'numeric' }), revenue: 5500 },
+      ],
+    })
+  }
+
+  if (requestUrl.pathname === '/api/admin/notifications' && method === 'GET') {
+    return jsonResponse([
+      {
+        notificationId: 1,
+        message: 'New rental request RQ-2052 submitted by Mia Reyes.',
+        readAt: null,
+        createdAt: new Date(Date.now() - 1800000).toISOString(),
+        notificationType: { typeName: 'request', description: 'New rental request' },
+      },
+      {
+        notificationId: 2,
+        message: 'Review RV-106 by Luis Tan has been flagged for moderation.',
+        readAt: null,
+        createdAt: new Date(Date.now() - 86400000).toISOString(),
+        notificationType: { typeName: 'flagged', description: 'Review flagged' },
+      },
+      {
+        notificationId: 3,
+        message: 'Payout PO-3101 for ₱12,450 reconciled successfully.',
+        readAt: new Date(Date.now() - 172800000).toISOString(),
+        createdAt: new Date(Date.now() - 172800000).toISOString(),
+        notificationType: { typeName: 'payout', description: 'Payout reconciled' },
+      },
+    ])
+  }
+
+
   if (requestUrl.pathname === '/api/admin/bookings' && method === 'GET') {
     return jsonResponse([
       { id: 101, renterName: 'Dana Cruz', itemTitle: 'Canon EOS R5 Camera', startDate: '2026-12-05', endDate: '2026-12-08', status: 'active', paymentMethod: 'gcash', total: 135 },
@@ -430,6 +520,21 @@ async function mockApiFetch(url, options = {}) {
   if (requestUrl.pathname === '/api/auth/logout' && method === 'POST') {
     return jsonResponse({ message: 'Logged out.' })
   }
+
+  if (requestUrl.pathname === '/api/admin/reviews' && method === 'GET') {
+    return jsonResponse([
+      { reviewId: 1, customerName: 'Dana Cruz',   customerEmail: 'dana@example.com',   itemTitle: 'Canon EOS R5 Camera',   rating: 5, status: 'published', createdAt: '2026-11-24T10:00:00Z', message: 'Amazing camera, super helpful owner.' },
+      { reviewId: 2, customerName: 'Miguel Santos', customerEmail: 'miguel@example.com', itemTitle: 'PlayStation 5 Console', rating: 4, status: 'published', createdAt: '2026-11-25T14:00:00Z', message: 'Great condition, fast pickup.' },
+      { reviewId: 3, customerName: 'Ana Reyes',   customerEmail: 'ana@example.com',    itemTitle: 'DeWalt Drill Set',      rating: 2, status: 'flagged',   createdAt: '2026-11-26T09:00:00Z', message: 'Item was not clean.' },
+    ])
+  }
+
+  const reviewStatusMatch = requestUrl.pathname.match(/^\/api\/admin\/reviews\/(\d+)\/status$/)
+  if (reviewStatusMatch && method === 'PATCH') {
+    const id = Number(reviewStatusMatch[1])
+    return jsonResponse({ reviewId: id, status: body.status || 'published' })
+  }
+
 
   if (requestUrl.pathname === '/api/admin/items' && method === 'GET') {
     return jsonResponse(mockItems.map(item => ({

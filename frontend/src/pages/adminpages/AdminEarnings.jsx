@@ -1,38 +1,14 @@
-import { useState, useMemo } from 'react'
+import { useState, useMemo, useEffect, useCallback } from 'react'
 import PropTypes from 'prop-types'
 import {
   Wallet,
   Download,
   TrendingUp,
-  Eye,
-  MessageCircle,
-  Percent,
+  RefreshCw,
 } from 'lucide-react'
+import { apiFetch } from '../../lib/api'
+import { getApiErrorMessage } from '../../lib/apiErrors'
 import './AdminEarnings.css'
-
-// ── Sample data (mirrors AdminOverview EARNINGS_DATA) ───────
-const EARNINGS_DATA = {
-  '7days': [
-    { label: 'Mon', value: 4200 },
-    { label: 'Tue', value: 6800 },
-    { label: 'Wed', value: 3900 },
-    { label: 'Thu', value: 7200 },
-    { label: 'Fri', value: 8900 },
-    { label: 'Sat', value: 5600 },
-    { label: 'Sun', value: 5750 },
-  ],
-  '30days': [
-    { label: 'W1', value: 9400 },
-    { label: 'W2', value: 11200 },
-    { label: 'W3', value: 8700 },
-    { label: 'W4', value: 13050 },
-  ],
-  '90days': [
-    { label: 'Oct', value: 32000 },
-    { label: 'Nov', value: 38500 },
-    { label: 'Dec', value: 42350 },
-  ],
-}
 
 const RANGE_TABS = [
   { key: '7days',  label: '7 days' },
@@ -40,19 +16,7 @@ const RANGE_TABS = [
   { key: '90days', label: '90 days' },
 ]
 
-const VERIFIED_STORE_REVENUE = []
-
-const CATEGORIES = [
-  { label: 'Cameras',  pct: 60, color: 'var(--primary)' },
-  { label: 'Outdoor',  pct: 25, color: 'var(--highlight)' },
-  { label: 'Drones',   pct: 15, color: 'var(--navy)' },
-]
-
-const SNAPSHOT = [
-  { label: 'Total views',    value: '1,247', Icon: Eye },
-  { label: 'Inquiries',      value: '34',    Icon: MessageCircle },
-  { label: 'Conversion',     value: '8.2%',  Icon: Percent },
-]
+const CATEGORY_COLORS = ['var(--primary)', 'var(--highlight)', 'var(--navy)', '#10B981', '#F97316']
 
 // ── CSV helpers (mirrors AdminOverview) ─────────────────────
 function escapeCsvField(field) {
@@ -81,7 +45,7 @@ function downloadCsv(csvContent, filename) {
 }
 
 function formatPHP(n) {
-  return '₱' + n.toLocaleString()
+  return '₱' + Number(n || 0).toLocaleString()
 }
 
 // ── Bar chart (mirrors AdminOverview) ───────────────────────
@@ -114,29 +78,76 @@ EarningsBarChart.propTypes = {
 export default function AdminEarnings() {
   const [range, setRange] = useState('7days')
   const [exportDone, setExportDone] = useState(false)
+  const [data, setData] = useState(null)
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState('')
 
-  const earningsData = EARNINGS_DATA[range]
+  const loadEarnings = useCallback(async () => {
+    setLoading(true)
+    setError('')
+    try {
+      const res = await apiFetch('/api/admin/earnings')
+      if (!res.ok) throw new Error(await getApiErrorMessage(res, 'Could not load earnings'))
+      setData(await res.json())
+    } catch (err) {
+      setError(err.message || 'Could not load earnings')
+    } finally {
+      setLoading(false)
+    }
+  }, [])
+
+  useEffect(() => { loadEarnings() }, [loadEarnings])
+
+  // Build chart data from real monthly earnings; fallback to empty array while loading
+  const monthlyEarnings = data?.monthlyEarnings ?? []
+  const revenueByCategory = data?.revenueByCategory ?? []
+  const totalEarnings = data?.totalEarnings ?? 0
+
+  // For 7-day / 30-day views use the last months sliced from monthly data;
+  // for 90-day show all available months (up to 3).
+  const earningsChartData = useMemo(() => {
+    if (!monthlyEarnings.length) return []
+    if (range === '7days') {
+      const last = monthlyEarnings[monthlyEarnings.length - 1]
+      return last ? [{ label: last.month, value: last.revenue }] : []
+    }
+    if (range === '30days') return monthlyEarnings.slice(-2).map(m => ({ label: m.month, value: m.revenue }))
+    return monthlyEarnings.slice(-3).map(m => ({ label: m.month, value: m.revenue }))
+  }, [monthlyEarnings, range])
+
   const rangeTotal = useMemo(
-    () => earningsData.reduce((sum, d) => sum + d.value, 0),
-    [earningsData]
+    () => earningsChartData.reduce((sum, d) => sum + d.value, 0),
+    [earningsChartData]
   )
-  const allTimeTotal = 42350
+
+  // Build category percentages for the bar display
+  const categoryRows = useMemo(() => {
+    const totalRev = revenueByCategory.reduce((s, c) => s + c.revenue, 0)
+    return revenueByCategory.map((c, i) => ({
+      label: c.category,
+      pct: totalRev > 0 ? Math.round((c.revenue / totalRev) * 100) : 0,
+      color: CATEGORY_COLORS[i % CATEGORY_COLORS.length],
+    }))
+  }, [revenueByCategory])
 
   function handleExport() {
-    const rows = VERIFIED_STORE_REVENUE.map((record) => [
-      record.id,
-      record.item,
-      formatPHP(record.amount),
-      record.date,
-      record.state,
-    ])
     const csv = buildCsv(
-      ['Transaction ID', 'Item', 'Revenue Amount', 'Date', 'Status'],
-      rows
+      ['Month', 'Revenue (PHP)'],
+      monthlyEarnings.map(m => [m.month, m.revenue])
     )
     downloadCsv(csv, `rentify-earnings-${range}.csv`)
     setExportDone(true)
     setTimeout(() => setExportDone(false), 2200)
+  }
+
+  if (loading) {
+    return (
+      <div className="ae-root">
+        <div style={{ padding: '48px', textAlign: 'center', color: 'var(--muted)' }}>
+          Loading earnings…
+        </div>
+      </div>
+    )
   }
 
   return (
@@ -149,18 +160,25 @@ export default function AdminEarnings() {
           <p className="ae-page-subtitle">
             Rentify Store revenue and category performance.
           </p>
-          <p className="ae-page-subtitle">
-            Demo data only—not actual Rentify Store revenue.
-          </p>
         </div>
-        <button
-          className={`ae-export-btn${exportDone ? ' ae-export-done' : ''}`}
-          onClick={handleExport}
-        >
-          <Download size={15} />
-          {exportDone ? 'Exported' : 'Export'}
-        </button>
+        <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
+          <button className="ae-export-btn" onClick={loadEarnings} title="Refresh">
+            <RefreshCw size={15} />
+          </button>
+          <button
+            className={`ae-export-btn${exportDone ? ' ae-export-done' : ''}`}
+            onClick={handleExport}
+            disabled={!monthlyEarnings.length}
+          >
+            <Download size={15} />
+            {exportDone ? 'Exported' : 'Export'}
+          </button>
+        </div>
       </div>
+
+      {error && (
+        <div style={{ color: 'var(--error)', padding: '12px 0', fontSize: '14px' }}>{error}</div>
+      )}
 
       {/* ── Total earnings card ── */}
       <div className="ae-summary-card">
@@ -169,15 +187,15 @@ export default function AdminEarnings() {
             <Wallet size={20} />
           </div>
           <div>
-            <h2 className="ae-summary-title">Total earnings (demo)</h2>
-            <p className="ae-summary-sub">Sample figure—not verified store revenue</p>
+            <h2 className="ae-summary-title">Total earnings</h2>
+            <p className="ae-summary-sub">From completed payments</p>
           </div>
         </div>
         <div className="ae-summary-value-group">
-          <span className="ae-summary-value">{formatPHP(allTimeTotal)}</span>
+          <span className="ae-summary-value">{formatPHP(totalEarnings)}</span>
           <span className="ae-summary-trend">
             <TrendingUp size={14} />
-            Sample trend: 12% increase in October
+            {data?.activeRentals ?? 0} active · {data?.completedRentals ?? 0} completed
           </span>
         </div>
       </div>
@@ -188,7 +206,7 @@ export default function AdminEarnings() {
           <div>
             <h2 className="ae-card-title">Revenue</h2>
             <p className="ae-card-subtitle">
-              {formatPHP(rangeTotal)} demo total for the selected period
+              {formatPHP(rangeTotal)} for the selected period
             </p>
           </div>
           <div className="ae-range-tabs">
@@ -205,48 +223,40 @@ export default function AdminEarnings() {
         </div>
 
         <div className="ae-chart-area">
-          <EarningsBarChart data={earningsData} />
-        </div>
-
-        {/* Performance snapshot */}
-        <div className="ae-snapshot">
-          {SNAPSHOT.map(({ label, value, Icon }) => (
-            <div key={label} className="ae-snapshot-item">
-              <Icon size={16} className="ae-snapshot-icon" />
-              <div>
-                <strong>{value}</strong>
-                <span>{label}</span>
-              </div>
-            </div>
-          ))}
+          {earningsChartData.length > 0
+            ? <EarningsBarChart data={earningsChartData} />
+            : <p style={{ textAlign: 'center', color: 'var(--muted)', padding: '32px 0' }}>No revenue data yet.</p>
+          }
         </div>
 
         {/* Revenue by category */}
-        <div className="ae-categories">
-          <h3 className="ae-section-title">Revenue by category</h3>
-          {CATEGORIES.map((c) => (
-            <div key={c.label} className="ae-category-row">
-              <div className="ae-category-head">
-                <span>{c.label}</span>
-                <span>{c.pct}%</span>
+        {categoryRows.length > 0 && (
+          <div className="ae-categories">
+            <h3 className="ae-section-title">Revenue by category</h3>
+            {categoryRows.map((c) => (
+              <div key={c.label} className="ae-category-row">
+                <div className="ae-category-head">
+                  <span>{c.label}</span>
+                  <span>{c.pct}%</span>
+                </div>
+                <div className="ae-category-track">
+                  <div
+                    className="ae-category-fill"
+                    style={{ width: `${c.pct}%`, background: c.color }}
+                  />
+                </div>
               </div>
-              <div className="ae-category-track">
-                <div
-                  className="ae-category-fill"
-                  style={{ width: `${c.pct}%`, background: c.color }}
-                />
-              </div>
-            </div>
-          ))}
-        </div>
+            ))}
+          </div>
+        )}
       </div>
 
-      {/* ── Store revenue card ── */}
+      {/* ── Rental summary card ── */}
       <div className="ae-payouts-card">
         <div className="ae-card-header">
           <div>
-            <h2 className="ae-card-title">Rentify Store revenue</h2>
-            <p className="ae-card-subtitle">Verified store revenue transactions</p>
+            <h2 className="ae-card-title">Rental summary</h2>
+            <p className="ae-card-subtitle">Lifetime rental counts by status</p>
           </div>
         </div>
 
@@ -254,43 +264,25 @@ export default function AdminEarnings() {
           <table className="ae-table">
             <thead>
               <tr>
-                <th>Transaction</th>
-                <th>Item</th>
-                <th>Revenue</th>
-                <th>Date</th>
                 <th>Status</th>
+                <th>Count</th>
               </tr>
             </thead>
             <tbody>
-              {VERIFIED_STORE_REVENUE.length === 0 ? (
-                <tr>
-                  <td colSpan="5" className="ae-muted" style={{ textAlign: 'center', padding: '24px' }}>
-                    No verified Rentify Store revenue records are available yet.
-                  </td>
-                </tr>
-              ) : VERIFIED_STORE_REVENUE.map((record) => (
-                  <tr key={record.id} className="ae-row">
-                    <td className="ae-payout-id">{record.id}</td>
-                    <td className="ae-muted">{record.item}</td>
-                    <td className="ae-amount">{formatPHP(record.amount)}</td>
-                    <td className="ae-muted">{record.date}</td>
-                    <td>{record.state}</td>
-                  </tr>
-              ))}
+              <tr className="ae-row">
+                <td>Active</td>
+                <td>{data?.activeRentals ?? 0}</td>
+              </tr>
+              <tr className="ae-row">
+                <td>Completed</td>
+                <td>{data?.completedRentals ?? 0}</td>
+              </tr>
+              <tr className="ae-row">
+                <td>Cancelled</td>
+                <td>{data?.cancelledRentals ?? 0}</td>
+              </tr>
             </tbody>
           </table>
-        </div>
-
-        {/* Pagination */}
-        <div className="ae-pagination">
-          <span className="ae-pagination-label">
-            Showing {VERIFIED_STORE_REVENUE.length} of {VERIFIED_STORE_REVENUE.length} store revenue records
-          </span>
-          <div className="ae-pagination-controls">
-            <button className="ae-page-btn" disabled>Previous</button>
-            <span className="ae-page-num">1</span>
-            <button className="ae-page-btn" disabled>Next</button>
-          </div>
         </div>
       </div>
 

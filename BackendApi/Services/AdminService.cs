@@ -5,6 +5,7 @@ using Rentify_Project_api.Data;
 using Rentify_Project_api.DTO.Incoming;
 using Rentify_Project_api.DTO.Outcoming;
 using Rentify_Project_api.Models;
+using System.Text.Json;
 
 namespace Rentify_Project_api.Services;
 
@@ -601,6 +602,318 @@ public class AdminService : IAdminService
             IsFeatured = isFeatured,
             Images = images,
             ImageUrl = images?.FirstOrDefault()?.ImageUrl
+        };
+    }
+
+    // ── Reviews dashboard ────────────────────────────────────────────────
+
+    /// <summary>
+    /// Get all reviews for admin moderation. Includes reviewer, rental, listing details.
+    /// </summary>
+    public async Task<IEnumerable<AdminReviewDto>> GetAdminReviewsAsync()
+    {
+        var reviews = await _context.Reviews
+            .Include(r => r.Reviewer)
+            .Include(r => r.Rental)
+                .ThenInclude(ren => ren.Listing)
+                    .ThenInclude(l => l.Owner)
+            .Include(r => r.Rental)
+                .ThenInclude(ren => ren.Customer)
+                    .ThenInclude(c => c.User)
+            .Include(r => r.Photos)
+            .OrderByDescending(r => r.CreatedAt)
+            .ToListAsync();
+
+        return reviews.Select(MapAdminReview).ToList();
+    }
+
+    /// <summary>
+    /// Update review visibility status (published, hidden, flagged, removed).
+    /// </summary>
+    public async Task<AdminReviewDto?> UpdateReviewStatusAsync(int reviewId, string status)
+    {
+        var review = await _context.Reviews
+            .Include(r => r.Reviewer)
+            .Include(r => r.Rental)
+                .ThenInclude(ren => ren.Listing)
+            .Include(r => r.Rental)
+                .ThenInclude(ren => ren.Customer)
+                    .ThenInclude(c => c.User)
+            .FirstOrDefaultAsync(r => r.ReviewId == reviewId);
+
+        if (review == null) return null;
+
+        review.Status = status.ToLowerInvariant();
+        await _context.SaveChangesAsync();
+
+        return MapAdminReview(review);
+    }
+
+    private static AdminReviewDto MapAdminReview(Review r)
+    {
+        var reviewer = r.Reviewer;
+        var reviewerName = reviewer != null
+            ? $"{reviewer.UserName ?? reviewer.Email}".Trim()
+            : "Unknown";
+
+        var listing = r.Rental?.Listing;
+        var itemTitle = listing?.Title
+                        ?? listing?.PropertyType
+                        ?? listing?.Type
+                        ?? "Unknown item";
+
+        var customer = r.Rental?.Customer;
+        var customerName = customer != null
+            ? $"{customer.FirstName} {customer.LastName}".Trim()
+            : reviewer?.UserName ?? reviewer?.Email ?? "Unknown";
+
+        var customerEmail = reviewer?.Email ?? string.Empty;
+
+        // Normalize status for UI tabs: published, flagged, hidden, removed, pending
+        var normalizedStatus = (r.Status ?? "pending").ToLowerInvariant();
+
+        return new AdminReviewDto
+        {
+            Id = r.ReviewId,
+            CustomerName = customerName,
+            CustomerEmail = customerEmail,
+            ItemTitle = itemTitle,
+            Rating = r.Rating,
+            Status = normalizedStatus,
+            CreatedAt = r.CreatedAt,
+            Message = r.Message,
+            DetailedRatingsJson = r.DetailedRatingsJson
+        };
+    }
+
+    // ── Overview / Analytics ─────────────────────────────────────────────
+
+    /// <summary>
+    /// Get dashboard overview stats for the admin overview page.
+    /// </summary>
+    public async Task<AdminOverviewStatsDto> GetOverviewStatsAsync()
+    {
+        // Total earnings from completed payments
+        var totalEarnings = await _context.Payments
+            .Where(p => p.Status == "completed")
+            .SumAsync(p => (int?)p.Amount) ?? 0;
+
+        // Active rentals (status = active or under_review or ready)
+        var activeStatuses = new[] { "active", "under_review", "ready" };
+        var activeRentals = await _context.Rentals
+            .CountAsync(r => activeStatuses.Contains(r.Status!.ToLowerInvariant()));
+
+        // Listed items (active listings)
+        var listedItems = await _context.Listings
+            .CountAsync(l => l.Status != "rejected");
+
+        // Pending requests (rentals with submitted/under_review status)
+        var pendingStatuses = new[] { "submitted", "under_review", "pending" };
+        var pendingRequests = await _context.Rentals
+            .CountAsync(r => pendingStatuses.Contains(r.Status!.ToLowerInvariant()));
+
+        // Requests per week (last 4 weeks)
+        var fourWeeksAgo = DateTime.UtcNow.AddDays(-28);
+        var recentRentals = await _context.Rentals
+            .Where(r => r.CreatedAt >= fourWeeksAgo)
+            .ToListAsync();
+        var requestsPerWeek = recentRentals.Count / 4;
+        if (requestsPerWeek < 1 && recentRentals.Count > 0) requestsPerWeek = 1;
+
+        // Average processing time (hours from submitted to active/completed for completed rentals)
+        var completedRentals = await _context.Rentals
+            .Where(r => r.Status!.ToLowerInvariant() == "completed" || r.Status!.ToLowerInvariant() == "active")
+            .Include(r => r.StatusHistory)
+            .ToListAsync();
+
+        int avgProcessTimeHours = 0;
+        if (completedRentals.Count > 0)
+        {
+            var totalHours = 0;
+            var count = 0;
+            foreach (var rental in completedRentals)
+            {
+                var history = rental.StatusHistory?.OrderBy(h => h.ChangedAt).ToList();
+                if (history != null && history.Count > 0)
+                {
+                    var first = history.First();
+                    var last = history.Last();
+                    var hours = (int)(last.ChangedAt - first.ChangedAt).TotalHours;
+                    totalHours += hours;
+                    count++;
+                }
+            }
+            avgProcessTimeHours = count > 0 ? totalHours / count : 0;
+        }
+
+        return new AdminOverviewStatsDto
+        {
+            TotalEarnings = totalEarnings,
+            ActiveRentals = activeRentals,
+            ListedItems = listedItems,
+            PendingRequests = pendingRequests,
+            RequestsPerWeek = requestsPerWeek,
+            AvgProcessTimeHours = avgProcessTimeHours
+        };
+    }
+
+    /// <summary>
+    /// Get revenue grouped by category for earnings chart.
+    /// </summary>
+    public async Task<IEnumerable<RevenueByCategoryDto>> GetRevenueByCategoryAsync()
+    {
+        var completedPayments = await _context.Payments
+            .Where(p => p.Status == "completed")
+            .Include(p => p.Rental)
+                .ThenInclude(r => r.Listing)
+                    .ThenInclude(l => l.Category)
+            .ToListAsync();
+
+        return completedPayments
+            .GroupBy(p => p.Rental?.Listing?.Category?.CategoryName ?? "Uncategorized")
+            .Select(g => new RevenueByCategoryDto
+            {
+                Category = g.Key,
+                Revenue = (int)g.Sum(p => p.Amount)
+            })
+            .OrderByDescending(x => x.Revenue)
+            .ToList();
+    }
+
+    /// <summary>
+    /// Get recent activity for the dashboard.
+    /// </summary>
+    public async Task<IEnumerable<AdminActivityDto>> GetRecentActivityAsync(int limit = 10)
+    {
+        var activities = new List<AdminActivityDto>();
+
+        // Recent bookings
+        var recentBookings = await _context.Rentals
+            .Include(r => r.Customer).ThenInclude(c => c.User)
+            .Include(r => r.Listing)
+            .OrderByDescending(r => r.CreatedAt)
+            .Take(5)
+            .ToListAsync();
+
+        foreach (var r in recentBookings)
+        {
+            var customerName = r.Customer != null
+                ? $"{r.Customer.FirstName} {r.Customer.LastName}".Trim()
+                : "Unknown";
+            activities.Add(new AdminActivityDto
+            {
+                Id = r.RentalId,
+                Type = "booking",
+                Description = $"New rental request: {r.Listing?.Title ?? "Item"} by {customerName}",
+                Timestamp = r.CreatedAt
+            });
+        }
+
+        // Recent payments
+        var recentPayments = await _context.Payments
+            .Where(p => p.Status == "completed")
+            .Include(p => p.Rental)
+                .ThenInclude(r => r.Listing)
+            .Include(p => p.Rental)
+                .ThenInclude(r => r.Customer).ThenInclude(c => c.User)
+            .OrderByDescending(p => p.ReviewedAt ?? p.Rental.CreatedAt)
+            .Take(5)
+            .ToListAsync();
+
+        foreach (var p in recentPayments)
+        {
+            var rental = p.Rental;
+            var customer = rental?.Customer;
+            var customerName = customer != null
+                ? $"{customer.FirstName} {customer.LastName}".Trim()
+                : "Unknown";
+            var itemTitle = rental?.Listing?.Title ?? "Item";
+            activities.Add(new AdminActivityDto
+            {
+                Id = p.PaymentId + 10000, // offset to avoid collision
+                Type = "payment",
+                Description = $"Payment received: ₱{p.Amount} for {itemTitle} from {customerName}",
+                Timestamp = p.ReviewedAt ?? rental?.CreatedAt ?? DateTime.UtcNow
+            });
+        }
+
+        // Recent reviews
+        var recentReviews = await _context.Reviews
+            .Include(r => r.Rental).ThenInclude(r => r.Listing)
+            .Include(r => r.Reviewer)
+            .OrderByDescending(r => r.CreatedAt)
+            .Take(3)
+            .ToListAsync();
+
+        foreach (var r in recentReviews)
+        {
+            var reviewer = r.Reviewer;
+            var itemTitle = r.Rental?.Listing?.Title ?? "Item";
+            activities.Add(new AdminActivityDto
+            {
+                Id = r.ReviewId + 20000,
+                Type = "review",
+                Description = $"New review: {r.Rating}/5 stars for {itemTitle} by {reviewer?.UserName ?? "Unknown"}",
+                Timestamp = r.CreatedAt
+            });
+        }
+
+        return activities
+            .OrderByDescending(a => a.Timestamp)
+            .Take(limit)
+            .ToList();
+    }
+
+    /// <summary>
+    /// Get monthly earnings for the earnings page chart.
+    /// </summary>
+    public async Task<IEnumerable<MonthlyEarningsDto>> GetMonthlyEarningsAsync(int months = 6)
+    {
+        var startDate = DateTime.UtcNow.AddMonths(-months);
+        var payments = await _context.Payments
+            .Where(p => p.Status == "completed" && (p.ReviewedAt ?? p.Rental.CreatedAt) >= startDate)
+            .ToListAsync();
+
+        var result = new List<MonthlyEarningsDto>();
+        for (int i = months - 1; i >= 0; i--)
+        {
+            var monthStart = DateTime.UtcNow.AddMonths(-i);
+            var monthEnd = monthStart.AddMonths(1);
+            var monthName = monthStart.ToString("MMM yyyy");
+            var monthRevenue = payments
+                .Where(p => {
+                    var dt = p.ReviewedAt ?? p.Rental.CreatedAt;
+                    return dt >= monthStart && dt < monthEnd;
+                })
+                .Sum(p => (int)p.Amount);
+            result.Add(new MonthlyEarningsDto { Month = monthName, Revenue = monthRevenue });
+        }
+
+        return result;
+    }
+
+    /// <summary>
+    /// Get full earnings data for the Earnings page.
+    /// </summary>
+    public async Task<AdminEarningsDto> GetEarningsDataAsync()
+    {
+        var stats = await GetOverviewStatsAsync();
+        var revenueByCategory = await GetRevenueByCategoryAsync();
+        var monthlyEarnings = await GetMonthlyEarningsAsync(6);
+
+        var completedRentals = await _context.Rentals
+            .CountAsync(r => r.Status!.ToLowerInvariant() == "completed");
+        var cancelledRentals = await _context.Rentals
+            .CountAsync(r => r.Status!.ToLowerInvariant() == "cancelled");
+
+        return new AdminEarningsDto
+        {
+            TotalEarnings = stats.TotalEarnings,
+            ActiveRentals = stats.ActiveRentals,
+            CompletedRentals = completedRentals,
+            CancelledRentals = cancelledRentals,
+            RevenueByCategory = revenueByCategory.ToList(),
+            MonthlyEarnings = monthlyEarnings.ToList()
         };
     }
 

@@ -1,4 +1,4 @@
-import { useState, useMemo } from 'react'
+import { useState, useMemo, useEffect, useCallback } from 'react'
 import {
   Inbox,
   FilePlus2,
@@ -8,74 +8,36 @@ import {
   AlertTriangle,
   Wallet,
   ArrowRight,
+  RefreshCw,
 } from 'lucide-react'
+import { apiFetch } from '../../lib/api'
+import { getApiErrorMessage } from '../../lib/apiErrors'
 import './AdminNotifications.css'
 
-// ── Sample data ─────────────────────────────────────────────
-const NOTIFICATIONS = [
-  {
-    id: 'ANN-2052',
-    event: 'New request',
-    detail: 'RQ-2052 · Mia Reyes',
-    route: 'Rental requests',
-    received: 'Today, 9:14 AM',
-    state: 'unread',
-    icon: 'request',
-  },
-  {
-    id: 'ANN-2048',
-    event: 'Return received',
-    detail: 'RT-2048',
-    route: 'Active tracking',
-    received: 'Today, 7:48 AM',
-    state: 'unread',
-    icon: 'tracking',
-  },
-  {
-    id: 'ANN-2047',
-    event: 'Review flagged',
-    detail: 'RV-106 · Luis Tan',
-    route: 'Reviews',
-    received: 'Yesterday, 4:47 PM',
-    state: 'unread',
-    icon: 'flagged',
-  },
-  {
-    id: 'ANN-2046',
-    event: 'Pickup reminder',
-    detail: 'RT-2051 · Jessa Yu',
-    route: 'Bookings',
-    received: 'Yesterday, 9:15 AM',
-    state: 'read',
-    icon: 'booking',
-  },
-  {
-    id: 'ANN-2045',
-    event: 'Return overdue',
-    detail: 'RT-2045',
-    route: 'Active tracking',
-    received: 'Mon, 6:02 AM',
-    state: 'read',
-    icon: 'overdue',
-  },
-  {
-    id: 'ANN-2044',
-    event: 'Payout reconciled',
-    detail: 'PO-3101 · Alex Rivera · ₱12,450',
-    route: 'Earnings & payments',
-    received: 'Sun, 5:30 PM',
-    state: 'read',
-    icon: 'payout',
-  },
-]
-
+// Map notification type names → icon meta
 const EVENT_META = {
-  request:  { icon: FilePlus2,     cls: 'ann-ic-blue' },
-  tracking: { icon: PackageCheck,  cls: 'ann-ic-teal' },
-  flagged:  { icon: Flag,          cls: 'ann-ic-orange' },
-  booking:  { icon: CalendarDays,  cls: 'ann-ic-blue' },
-  overdue:  { icon: AlertTriangle, cls: 'ann-ic-red' },
-  payout:   { icon: Wallet,        cls: 'ann-ic-violet' },
+  request:          { icon: FilePlus2,     cls: 'ann-ic-blue' },
+  tracking:         { icon: PackageCheck,  cls: 'ann-ic-teal' },
+  flagged:          { icon: Flag,          cls: 'ann-ic-orange' },
+  booking:          { icon: CalendarDays,  cls: 'ann-ic-blue' },
+  overdue:          { icon: AlertTriangle, cls: 'ann-ic-red' },
+  payout:           { icon: Wallet,        cls: 'ann-ic-violet' },
+  StaffAccountCreated: { icon: FilePlus2,  cls: 'ann-ic-teal' },
+}
+
+const DEFAULT_META = { icon: Inbox, cls: 'ann-ic-blue' }
+
+function resolveIcon(typeName) {
+  if (!typeName) return DEFAULT_META
+  const key = Object.keys(EVENT_META).find(k => typeName.toLowerCase().includes(k.toLowerCase()))
+  return key ? EVENT_META[key] : DEFAULT_META
+}
+
+function formatTimestamp(dt) {
+  if (!dt) return ''
+  const d = new Date(dt)
+  return d.toLocaleDateString('en-PH', { month: 'short', day: 'numeric', year: 'numeric' }) +
+    ', ' + d.toLocaleTimeString('en-PH', { hour: 'numeric', minute: '2-digit' })
 }
 
 const PAGE_SIZE = 4
@@ -87,19 +49,49 @@ const TABS = [
 
 // ── Main Component ───────────────────────────────────────────
 export default function AdminNotifications() {
+  const [notifications, setNotifications] = useState([])
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState('')
   const [activeTab, setActiveTab] = useState('all')
   const [currentPage, setCurrentPage] = useState(1)
 
+  const loadNotifications = useCallback(async () => {
+    setLoading(true)
+    setError('')
+    try {
+      const res = await apiFetch('/api/admin/notifications')
+      if (!res.ok) throw new Error(await getApiErrorMessage(res, 'Could not load notifications'))
+      const rows = await res.json()
+      setNotifications(Array.isArray(rows) ? rows : [])
+    } catch (err) {
+      setError(err.message || 'Could not load notifications')
+    } finally {
+      setLoading(false)
+    }
+  }, [])
+
+  useEffect(() => { loadNotifications() }, [loadNotifications])
+
+  // Map backend Notification → display shape
+  const mapped = useMemo(() => notifications.map(n => ({
+    id: n.notificationId,
+    event: n.notificationType?.typeName ?? 'Notification',
+    detail: n.message,
+    received: formatTimestamp(n.createdAt),
+    state: n.readAt ? 'read' : 'unread',
+    typeName: n.notificationType?.typeName ?? '',
+  })), [notifications])
+
   const counts = useMemo(() => ({
-    all: NOTIFICATIONS.length,
-    unread: NOTIFICATIONS.filter(n => n.state === 'unread').length,
-    read: NOTIFICATIONS.filter(n => n.state === 'read').length,
-  }), [])
+    all:    mapped.length,
+    unread: mapped.filter(n => n.state === 'unread').length,
+    read:   mapped.filter(n => n.state === 'read').length,
+  }), [mapped])
 
   const filtered = useMemo(() => {
-    if (activeTab === 'all') return NOTIFICATIONS
-    return NOTIFICATIONS.filter(n => n.state === activeTab)
-  }, [activeTab])
+    if (activeTab === 'all') return mapped
+    return mapped.filter(n => n.state === activeTab)
+  }, [activeTab, mapped])
 
   const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE))
   const startIndex = (currentPage - 1) * PAGE_SIZE
@@ -117,6 +109,14 @@ export default function AdminNotifications() {
             Rental events, operational reminders and your admin alert preferences.
           </p>
         </div>
+        <button
+          className="ann-refresh-btn"
+          onClick={loadNotifications}
+          title="Refresh notifications"
+          style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--muted)' }}
+        >
+          <RefreshCw size={18} />
+        </button>
       </div>
 
       {/* ── Inbox card ── */}
@@ -128,7 +128,7 @@ export default function AdminNotifications() {
           <div>
             <h2 className="ann-inbox-title">Inbox</h2>
             <p className="ann-inbox-sub">
-              {counts.unread} unread notifications · Most recent first
+              {loading ? 'Loading…' : `${counts.unread} unread notification${counts.unread !== 1 ? 's' : ''} · Most recent first`}
             </p>
           </div>
         </div>
@@ -151,10 +151,7 @@ export default function AdminNotifications() {
             <button
               key={t.key}
               className={`ann-tab${activeTab === t.key ? ' ann-tab-active' : ''}`}
-              onClick={() => {
-                setActiveTab(t.key)
-                setCurrentPage(1)
-              }}
+              onClick={() => { setActiveTab(t.key); setCurrentPage(1) }}
             >
               {t.label}
               <span className="ann-tab-count">{counts[t.key]}</span>
@@ -168,15 +165,26 @@ export default function AdminNotifications() {
             <thead>
               <tr>
                 <th>Event</th>
-                <th>Route</th>
                 <th>Received</th>
                 <th>State</th>
               </tr>
             </thead>
             <tbody>
-              {filtered.length === 0 ? (
+              {loading ? (
                 <tr className="ann-empty-row">
-                  <td colSpan={4}>
+                  <td colSpan={3}>
+                    <div className="ann-empty"><p>Loading notifications…</p></div>
+                  </td>
+                </tr>
+              ) : error ? (
+                <tr className="ann-empty-row">
+                  <td colSpan={3}>
+                    <div className="ann-empty" style={{ color: 'var(--error)' }}><p>{error}</p></div>
+                  </td>
+                </tr>
+              ) : filtered.length === 0 ? (
+                <tr className="ann-empty-row">
+                  <td colSpan={3}>
                     <div className="ann-empty">
                       <Inbox size={30} color="#CBD5E1" />
                       <p>No {activeTab} notifications</p>
@@ -185,14 +193,13 @@ export default function AdminNotifications() {
                 </tr>
               ) : (
                 pageNotifications.map(n => {
-                  const meta = EVENT_META[n.icon] || EVENT_META.request
+                  const meta = resolveIcon(n.typeName)
                   const Icon = meta.icon
-                  const iconCls = meta.cls
                   return (
                     <tr key={n.id} className="ann-row">
                       <td>
                         <div className="ann-event-cell">
-                          <span className={`ann-event-icon ${iconCls}`}>
+                          <span className={`ann-event-icon ${meta.cls}`}>
                             <Icon size={15} />
                           </span>
                           <div className="ann-event-text">
@@ -200,12 +207,6 @@ export default function AdminNotifications() {
                             <span>{n.detail}</span>
                           </div>
                         </div>
-                      </td>
-                      <td>
-                        <span className="ann-route-chip">
-                          {n.route}
-                          <ArrowRight size={11} />
-                        </span>
                       </td>
                       <td className="ann-received-cell">{n.received}</td>
                       <td>

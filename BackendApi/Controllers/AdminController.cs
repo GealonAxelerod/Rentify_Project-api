@@ -239,4 +239,72 @@ public class AdminController : ControllerBase
                 return Ok(result.Refund);
         }
     }
+
+    // ── Reviews dashboard ────────────────────────────────────────────────
+
+    /// <summary>Get all reviews for admin moderation.</summary>
+    [HttpGet("reviews")]
+    public async Task<IActionResult> GetReviews()
+    {
+        var reviews = await _adminService.GetAdminReviewsAsync();
+        return Ok(reviews);
+    }
+
+    /// <summary>
+    /// Update a review's visibility status. Body: { "status": "published" | "flagged" | "hidden" | "removed" }.
+    /// </summary>
+    [HttpPatch("reviews/{id}/status")]
+    public async Task<IActionResult> UpdateReviewStatus(int id, [FromBody] UpdateStatusRequest request)
+    {
+        if (!ModelState.IsValid) return BadRequest(ModelState);
+        var status = (request.Status ?? string.Empty).Trim().ToLowerInvariant();
+        if (status is not ("published" or "flagged" or "hidden" or "removed"))
+            return BadRequest(new { error = "Status must be 'published', 'flagged', 'hidden', or 'removed'." });
+
+        var review = await _adminService.UpdateReviewStatusAsync(id, status);
+        if (review == null) return NotFound(new { error = "Review not found." });
+        return Ok(review);
+    }
+
+    // ── Overview / Analytics ─────────────────────────────────────────────
+
+    /// <summary>Get dashboard overview stats for the admin overview page.</summary>
+    [HttpGet("overview/stats")]
+    public async Task<IActionResult> GetOverviewStats()
+    {
+        var stats = await _adminService.GetOverviewStatsAsync();
+        return Ok(stats);
+    }
+
+    /// <summary>Get revenue grouped by category for earnings chart.</summary>
+    [HttpGet("overview/revenue-by-category")]
+    public async Task<IActionResult> GetRevenueByCategory()
+    {
+        var revenue = await _adminService.GetRevenueByCategoryAsync();
+        return Ok(revenue);
+    }
+
+    /// <summary>Get recent activity for the dashboard.</summary>
+    [HttpGet("overview/recent-activity")]
+    public async Task<IActionResult> GetRecentActivity([FromQuery] int limit = 10)
+    {
+        var activity = await _adminService.GetRecentActivityAsync(limit);
+        return Ok(activity);
+    }
+
+    /// <summary>Get monthly earnings for the earnings page chart.</summary>
+    [HttpGet("overview/monthly-earnings")]
+    public async Task<IActionResult> GetMonthlyEarnings([FromQuery] int months = 6)
+    {
+        var earnings = await _adminService.GetMonthlyEarningsAsync(months);
+        return Ok(earnings);
+    }
+
+    /// <summary>Get full earnings data for the Earnings page.</summary>
+    [HttpGet("earnings")]
+    public async Task<IActionResult> GetEarningsData()
+    {
+        var earnings = await _adminService.GetEarningsDataAsync();
+        return Ok(earnings);
+    }
 }

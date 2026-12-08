@@ -1,4 +1,4 @@
-import { useState, useMemo } from 'react'
+import { useState, useMemo, useEffect, useCallback } from 'react'
 import PropTypes from 'prop-types'
 import { useNavigate } from 'react-router-dom'
 import {
@@ -12,189 +12,21 @@ import {
   ChevronRight,
   Filter,
   BarChart2,
-  Star,
   CheckCircle2,
   CreditCard,
-  AlertCircle,
-  MapPin,
-  Calendar,
   ArrowUpRight,
-  MoreHorizontal,
   Camera,
   Wind,
   Navigation,
   Download,
+  RefreshCw,
 } from 'lucide-react'
+import { apiFetch } from '../../lib/api'
 import './AdminOverview.css'
-
-// ─── Mock Data ──────────────────────────────────────────────
-const RENTAL_REQUESTS = [
-  {
-    id: 1,
-    customer: 'Mia Reyes',
-    avatar: 'MR',
-    avatarColor: '#6366F1',
-    item: 'Sony Alpha 7 III Camera',
-    category: 'Cameras',
-    date: 'Nov 29 – Dec 3, 2026',
-    duration: '5 days',
-    message: 'Hi! I need this for a family portrait session this weekend. Will handle with care.',
-    price: 2225,
-    status: 'pending',
-    timeAgo: '12m ago',
-  },
-  {
-    id: 2,
-    customer: 'Paolo Cruz',
-    avatar: 'PC',
-    avatarColor: '#0EA5E9',
-    item: 'DJI Mini 3 Pro Drone',
-    category: 'Drones',
-    date: 'Nov 30 – Dec 2, 2026',
-    duration: '3 days',
-    message: 'Need this for an aerial photography project. I have experience with DJI drones.',
-    price: 1200,
-    status: 'pending',
-    timeAgo: '45m ago',
-  },
-  {
-    id: 3,
-    customer: 'Ana Lim',
-    avatar: 'AL',
-    avatarColor: '#10B981',
-    item: 'Coleman Sundome Tent',
-    category: 'Outdoor',
-    date: 'Dec 5 – Dec 8, 2026',
-    duration: '4 days',
-    message: 'Going on a camping trip with friends. Need a reliable 4-person tent for the weekend.',
-    price: 800,
-    status: 'pending',
-    timeAgo: '2h ago',
-  },
-]
-
-const LISTINGS = [
-  {
-    id: 1,
-    name: 'Sony Alpha 7 III Camera',
-    category: 'Cameras',
-    price: 445,
-    status: 'active',
-    image: null,
-    color: '#6366F1',
-    icon: 'camera',
-  },
-  {
-    id: 2,
-    name: 'Canon EOS R5',
-    category: 'Cameras',
-    price: 520,
-    status: 'active',
-    image: null,
-    color: '#0EA5E9',
-    icon: 'camera',
-  },
-  {
-    id: 3,
-    name: 'Fujifilm X-T4',
-    category: 'Cameras',
-    price: 390,
-    status: 'paused',
-    image: null,
-    color: '#F59E0B',
-    icon: 'camera',
-  },
-  {
-    id: 4,
-    name: 'DJI Mini 3 Pro Drone',
-    category: 'Drones',
-    price: 400,
-    status: 'active',
-    image: null,
-    color: '#10B981',
-    icon: 'drone',
-  },
-  {
-    id: 5,
-    name: 'Coleman Sundome Tent',
-    category: 'Outdoor',
-    price: 200,
-    status: 'pending',
-    image: null,
-    color: '#EC4899',
-    icon: 'outdoor',
-  },
-]
-
-const EARNINGS_DATA = {
-  '7days': [
-    { label: 'Mon', value: 4200 },
-    { label: 'Tue', value: 6800 },
-    { label: 'Wed', value: 3900 },
-    { label: 'Thu', value: 7200 },
-    { label: 'Fri', value: 8900 },
-    { label: 'Sat', value: 5600 },
-    { label: 'Sun', value: 5750 },
-  ],
-  '30days': [
-    { label: 'W1', value: 9400 },
-    { label: 'W2', value: 11200 },
-    { label: 'W3', value: 8700 },
-    { label: 'W4', value: 13050 },
-  ],
-  '90days': [
-    { label: 'Oct', value: 32000 },
-    { label: 'Nov', value: 38500 },
-    { label: 'Dec', value: 42350 },
-  ],
-}
-
-const RECENT_ACTIVITY = [
-  {
-    id: 1,
-    type: 'booking',
-    icon: CheckCircle2,
-    iconColor: '#10B981',
-    iconBg: '#D1FAE5',
-    title: 'Booking confirmed',
-    desc: 'Sony Alpha 7 III – Mia Reyes',
-    time: '12 min ago',
-  },
-  {
-    id: 2,
-    type: 'payment',
-    icon: CreditCard,
-    iconColor: '#2563EB',
-    iconBg: '#DBEAFE',
-    title: 'Payment received',
-    desc: '₱2,225 · DJI Mini 3 Pro',
-    time: '1 hr ago',
-  },
-  {
-    id: 3,
-    type: 'return',
-    icon: AlertCircle,
-    iconColor: '#F59E0B',
-    iconBg: '#FEF3C7',
-    title: 'Return due tomorrow',
-    desc: 'Canon EOS R5 · Paolo Cruz',
-    time: '3 hr ago',
-  },
-  {
-    id: 4,
-    type: 'review',
-    icon: Star,
-    iconColor: '#F59E0B',
-    iconBg: '#FEF9C3',
-    title: 'New 5-star review',
-    desc: '"Excellent condition, smooth transaction!"',
-    time: 'Yesterday',
-  },
-]
 
 // ─── Helpers ────────────────────────────────────────────────
 function formatPHP(n) {
-  return '₱' + n.toLocaleString()
+  return '₱' + Number(n).toLocaleString()
 }
 
 function today() {
@@ -206,11 +38,15 @@ function today() {
   })
 }
 
+function formatDate(dateStr) {
+  if (!dateStr) return ''
+  return new Date(dateStr).toLocaleDateString('en-PH', { month: 'short', day: 'numeric', year: 'numeric' })
+}
+
 /* ─── CSV Export Helpers ────────────────────────────────────── */
 function escapeCsvField(field) {
   if (field === null || field === undefined) return ''
   const str = String(field)
-  // Quote fields containing commas, double quotes, or newlines
   if (str.includes(',') || str.includes('"') || str.includes('\n')) {
     return '"' + str.replace(/"/g, '""') + '"'
   }
@@ -237,7 +73,6 @@ function downloadCsv(csvContent, filename) {
 
 /* ─── Analytics Helpers ─────────────────────────────────────── */
 function parseDateRange(dateStr) {
-  // Parses strings like "Nov 29 – Dec 3, 2026" and returns { start, end } as Date objects
   const parts = dateStr.split('–').map((s) => s.trim())
   if (parts.length !== 2) return { start: null, end: null }
   const start = new Date(parts[0])
@@ -247,7 +82,6 @@ function parseDateRange(dateStr) {
 
 function computeRequestsPerWeek(requests) {
   if (!requests.length) return 0
-  // Use request date range to determine period; fall back to 4 weeks
   let earliest = null
   let latest = null
   requests.forEach((r) => {
@@ -255,23 +89,18 @@ function computeRequestsPerWeek(requests) {
     if (start && (!earliest || start < earliest)) earliest = start
     if (end && (!latest || end > latest)) latest = end
   })
-  if (!earliest || !latest) return Math.round(requests.length / 4) // fallback
+  if (!earliest || !latest) return Math.round(requests.length / 4)
   const diffWeeks = Math.max(1, (latest - earliest) / (7 * 24 * 60 * 60 * 1000))
-  return Math.round((requests.length / diffWeeks) * 10) / 10 // 1 decimal
+  return Math.round((requests.length / diffWeeks) * 10) / 10
 }
 
 function computeAvgProcessingTime(requests) {
-  // For pending requests: time since request (timeAgo)
-  // For accepted/declined: assume processing completed at status change.
-  // We approximate using timeAgo for pending; for accepted/declined use a fixed average.
-  // This is a reasonable demo approximation; real data would have timestamps.
-  const pending = requests.filter((r) => r.status === 'pending')
-  const processed = requests.filter((r) => r.status !== 'pending')
+  const pending = requests.filter((r) => r.status === 'pending' || r.status === 'submitted' || r.status === 'under_review')
+  const processed = requests.filter((r) => r.status !== 'pending' && r.status !== 'submitted' && r.status !== 'under_review')
   if (!processed.length && !pending.length) return '—'
-  // Parse timeAgo like "12m ago", "45m ago", "2h ago", "1d ago"
   function parseTimeAgo(ta) {
     const m = ta.match(/(\d+)\s*([mhd])/)
-    if (!m) return 60 // default 1h
+    if (!m) return 60
     const val = parseInt(m[1], 10)
     const unit = m[2]
     if (unit === 'm') return val
@@ -279,8 +108,7 @@ function computeAvgProcessingTime(requests) {
     if (unit === 'd') return val * 60 * 24
     return 60
   }
-  const pendingMins = pending.reduce((sum, r) => sum + parseTimeAgo(r.timeAgo), 0)
-  // Assume processed requests took ~2 hours on average (demo)
+  const pendingMins = pending.reduce((sum, r) => sum + parseTimeAgo(r.timeAgo || '1h'), 0)
   const processedMins = processed.length * 120
   const totalMins = pendingMins + processedMins
   const totalCount = pending.length + processed.length
@@ -292,7 +120,7 @@ function computeAvgProcessingTime(requests) {
 }
 
 function BarChart({ data }) {
-  const max = Math.max(...data.map((d) => d.value))
+  const max = Math.max(...data.map((d) => d.value), 1)
   return (
     <div className="ov-bar-chart">
       {data.map((d) => (
@@ -330,7 +158,6 @@ ListingIcon.propTypes = {
   color: PropTypes.string,
 }
 
-// Tiny decorative bar chart for stat cards
 function MiniBarChart({ color, heights }) {
   return (
     <div className="ov-mini-chart" aria-hidden="true">
@@ -358,117 +185,103 @@ MiniBarChart.propTypes = {
 export default function AdminOverview() {
   const navigate = useNavigate()
 
-  const [requestTab, setRequestTab] = useState('pending')
-  const [requests, setRequests] = useState(RENTAL_REQUESTS)
+  // ── API state ──────────────────────────────────────────────
+  const [stats, setStats] = useState(null)
+  const [recentActivity, setRecentActivity] = useState([])
+  const [revenueByCategory, setRevenueByCategory] = useState([])
+  const [monthlyEarnings, setMonthlyEarnings] = useState([])
+  const [listings, setListings] = useState([])
+  const [statsLoading, setStatsLoading] = useState(true)
+
+  // ── UI state ───────────────────────────────────────────────
   const [listingTab, setListingTab] = useState('all')
   const [earningsRange, setEarningsRange] = useState('7days')
   const [searchQuery, setSearchQuery] = useState('')
   const [listingSearch, setListingSearch] = useState('')
   const [notifOpen, setNotifOpen] = useState(false)
-  const [exportType, setExportType] = useState('requests')
   const [exportDone, setExportDone] = useState(false)
 
-  /* Computed analytics */
-  const requestsPerWeek = useMemo(() => computeRequestsPerWeek(requests), [requests])
-  const avgProcessingTime = useMemo(() => computeAvgProcessingTime(requests), [requests])
+  // ── Fetch all dashboard data in parallel ───────────────────
+  const loadDashboard = useCallback(async () => {
+    setStatsLoading(true)
+    try {
+      const [statsRes, activityRes, revCatRes, monthlyRes, listingsRes] = await Promise.all([
+        apiFetch('/api/admin/overview/stats'),
+        apiFetch('/api/admin/overview/recent-activity?limit=8'),
+        apiFetch('/api/admin/overview/revenue-by-category'),
+        apiFetch('/api/admin/overview/monthly-earnings?months=6'),
+        apiFetch('/api/admin/items'),
+      ])
+      if (statsRes.ok) setStats(await statsRes.json())
+      if (activityRes.ok) setRecentActivity(await activityRes.json())
+      if (revCatRes.ok) setRevenueByCategory(await revCatRes.json())
+      if (monthlyRes.ok) setMonthlyEarnings(await monthlyRes.json())
+      if (listingsRes.ok) setListings(await listingsRes.json())
+    } catch {
+      /* non-fatal — individual sections show empty state */
+    } finally {
+      setStatsLoading(false)
+    }
+  }, [])
+
+  useEffect(() => { loadDashboard() }, [loadDashboard])
+
+  // ── Derived values ─────────────────────────────────────────
+  const totalListings = listings.length
+  const activeListings = listings.filter(l => l.isActive && l.isFeatured).length
+  const pendingListings = listings.filter(l => l.isActive && !l.isFeatured).length
+
+  const filteredListings = useMemo(() => {
+    return listings.filter(l => {
+      const statusOk = listingTab === 'all'
+        || (listingTab === 'active'  && l.isActive && l.isFeatured)
+        || (listingTab === 'pending' && l.isActive && !l.isFeatured)
+        || (listingTab === 'paused'  && !l.isActive)
+      const q = listingSearch.toLowerCase().trim()
+      const globalQ = searchQuery.toLowerCase().trim()
+      const matchLocal  = !q       || (l.title ?? '').toLowerCase().includes(q)
+      const matchGlobal = !globalQ || (l.title ?? '').toLowerCase().includes(globalQ)
+      return statusOk && matchLocal && matchGlobal
+    })
+  }, [listings, listingTab, listingSearch, searchQuery])
+
+  // Build earnings chart data from monthly earnings per range
+  const earningsChartData = useMemo(() => {
+    if (!monthlyEarnings.length) return []
+    if (earningsRange === '7days') {
+      const last = monthlyEarnings[monthlyEarnings.length - 1]
+      return last ? [{ label: last.month, value: last.revenue }] : []
+    }
+    if (earningsRange === '30days') return monthlyEarnings.slice(-2).map(m => ({ label: m.month, value: m.revenue }))
+    return monthlyEarnings.slice(-3).map(m => ({ label: m.month, value: m.revenue }))
+  }, [monthlyEarnings, earningsRange])
+
+  const categoryRows = useMemo(() => {
+    const totalRev = revenueByCategory.reduce((s, c) => s + c.revenue, 0)
+    const colors = ['#2563EB', '#10B981', '#F59E0B', '#7C3AED', '#F97316']
+    return revenueByCategory.map((c, i) => ({
+      label: c.category,
+      pct: totalRev > 0 ? Math.round((c.revenue / totalRev) * 100) : 0,
+      color: colors[i % colors.length],
+    }))
+  }, [revenueByCategory])
 
   const handleExport = () => {
-    let csv = ''
-    let filename = 'rentify-export.csv'
-    switch (exportType) {
-      case 'requests':
-        csv = buildCsv(
-          ['ID', 'Customer', 'Item', 'Category', 'Date', 'Duration', 'Message', 'Price (PHP)', 'Status', 'Submitted'],
-          requests.map((r) => [r.id, r.customer, r.item, r.category, r.date, r.duration, r.message, r.price, r.status, r.timeAgo])
-        )
-        filename = 'rentify-requests.csv'
-        break
-      case 'listings':
-        csv = buildCsv(
-          ['ID', 'Name', 'Category', 'Price per Day (PHP)', 'Status'],
-          LISTINGS.map((l) => [l.id, l.name, l.category, l.price, l.status])
-        )
-        filename = 'rentify-listings.csv'
-        break
-      case 'earnings':
-        csv = buildCsv(
-          ['Period', 'Interval', 'Earnings (PHP)'],
-          Object.entries(EARNINGS_DATA).flatMap(([period, rows]) => rows.map((d) => [period, d.label, d.value]))
-        )
-        filename = 'rentify-earnings.csv'
-        break
-      case 'analytics':
-        csv = buildCsv(
-          ['Metric', 'Value', 'Notes'],
-          [
-            ['Requests per week', requestsPerWeek, `${requests.length} requests across the active booking period`],
-            ['Average processing time', avgProcessingTime, 'Pending: time since request; resolved: assumed ~2h handling (demo data has no decision timestamps)'],
-          ]
-        )
-        filename = 'rentify-analytics.csv'
-        break
-    }
-    downloadCsv(csv, filename)
+    const csv = buildCsv(
+      ['Type', 'Description', 'Timestamp'],
+      recentActivity.map(a => [a.type, a.description, a.timestamp])
+    )
+    downloadCsv(csv, 'rentify-overview-activity.csv')
     setExportDone(true)
     setTimeout(() => setExportDone(false), 2200)
   }
 
-  const pendingRequests = requests.filter((r) => r.status === 'pending')
-const acceptedRequests = requests.filter((r) => r.status === 'accepted')
-const declinedRequests = requests.filter((r) => r.status === 'declined')
-
-
-const displayedRequests = requests.filter((r) => {
-  const query = searchQuery.toLowerCase().trim()
-
-  const matchesStatus = r.status === requestTab
-
-  const matchesSearch =
-    !query ||
-    r.customer.toLowerCase().includes(query) ||
-    r.item.toLowerCase().includes(query) ||
-    r.category.toLowerCase().includes(query)
-
-  return matchesStatus && matchesSearch
-})
-
-const updateRequestStatus = (id, status) => {
-  setRequests((prev) =>
-    prev.map((req) =>
-      req.id === id ? { ...req, status } : req
-    )
-  )
-}
-  const totalListings = LISTINGS.length
-const activeListings = LISTINGS.filter((l) => l.status === 'active').length
-const pendingListings = LISTINGS.filter((l) => l.status === 'pending').length
-
-  
-const filteredListings = useMemo(() => {
-  return LISTINGS.filter((l) => {
-    const matchTab =
-      listingTab === 'all' ||
-      l.status === listingTab
-
-    const globalQuery = searchQuery.toLowerCase().trim()
-    const localQuery = listingSearch.toLowerCase().trim()
-
-    const matchesGlobal =
-      !globalQuery ||
-      l.name.toLowerCase().includes(globalQuery) ||
-      l.category.toLowerCase().includes(globalQuery)
-
-    const matchesLocal =
-      !localQuery ||
-      l.name.toLowerCase().includes(localQuery) ||
-      l.category.toLowerCase().includes(localQuery)
-
-    return matchTab && matchesGlobal && matchesLocal
-  })
-}, [listingTab, listingSearch, searchQuery])
-
-
-  const earningsData = EARNINGS_DATA[earningsRange]
+  // ── Stat helpers ───────────────────────────────────────────
+  const avgProcessDisplay = stats
+    ? stats.avgProcessTimeHours < 1
+      ? `${stats.avgProcessTimeHours * 60} min`
+      : `${stats.avgProcessTimeHours}h`
+    : '—'
 
   return (
     <div className="ov-root">
@@ -483,7 +296,7 @@ const filteredListings = useMemo(() => {
             <Search size={15} className="ov-search-icon" />
             <input
               className="ov-search"
-              placeholder="Search bookings, items…"
+              placeholder="Search items…"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
             />
@@ -495,19 +308,16 @@ const filteredListings = useMemo(() => {
               aria-label="Notifications"
             >
               <Bell size={18} />
-              <span className="ov-notif-dot" />
+              {recentActivity.length > 0 && <span className="ov-notif-dot" />}
             </button>
             {notifOpen && (
               <div className="ov-notif-dropdown">
-                <p className="ov-notif-heading">Notifications</p>
-                {RECENT_ACTIVITY.slice(0, 3).map((a) => (
+                <p className="ov-notif-heading">Recent activity</p>
+                {recentActivity.slice(0, 3).map((a) => (
                   <div key={a.id} className="ov-notif-item">
-                    <span className="ov-notif-item-icon" style={{ background: a.iconBg }}>
-                      <a.icon size={14} color={a.iconColor} />
-                    </span>
                     <div>
-                      <p className="ov-notif-item-title">{a.title}</p>
-                      <p className="ov-notif-item-desc">{a.desc}</p>
+                      <p className="ov-notif-item-title">{a.type}</p>
+                      <p className="ov-notif-item-desc">{a.description}</p>
                     </div>
                   </div>
                 ))}
@@ -521,7 +331,7 @@ const filteredListings = useMemo(() => {
             )}
           </div>
           <span className="ov-date">{today()}</span>
-          <button className="ov-add-btn" onClick={() => navigate('/staff/listings')}>
+          <button className="ov-add-btn" onClick={() => navigate('/admin/items')}>
             <Plus size={16} />
             Add Item
           </button>
@@ -531,19 +341,19 @@ const filteredListings = useMemo(() => {
       {/* ── Stat Cards ── */}
       <div className="ov-stats">
 
-        {/* Card 1 — Total Earnings — Blue */}
+        {/* Card 1 — Total Earnings */}
         <div className="ov-stat-card ov-stat-blue">
           <div className="ov-stat-body">
             <div className="ov-stat-top">
               <span className="ov-stat-label">Total Earnings</span>
-              <span className="ov-stat-icon ov-icon-blue">
-                <Wallet size={18} />
-              </span>
+              <span className="ov-stat-icon ov-icon-blue"><Wallet size={18} /></span>
             </div>
-            <div className="ov-stat-value">₱12,450</div>
+            <div className="ov-stat-value">
+              {statsLoading ? '—' : formatPHP(stats?.totalEarnings ?? 0)}
+            </div>
             <div className="ov-stat-change positive">
               <TrendingUp size={13} />
-              +12% this month
+              From completed payments
             </div>
           </div>
           <div className="ov-stat-chart-col">
@@ -551,19 +361,19 @@ const filteredListings = useMemo(() => {
           </div>
         </div>
 
-        {/* Card 2 — Active Rentals — Mint Green */}
+        {/* Card 2 — Active Rentals */}
         <div className="ov-stat-card ov-stat-green">
           <div className="ov-stat-body">
             <div className="ov-stat-top">
               <span className="ov-stat-label">Active Rentals</span>
-              <span className="ov-stat-icon ov-icon-green">
-                <Package size={18} />
-              </span>
+              <span className="ov-stat-icon ov-icon-green"><Package size={18} /></span>
             </div>
-            <div className="ov-stat-value">3 Items</div>
+            <div className="ov-stat-value">
+              {statsLoading ? '—' : `${stats?.activeRentals ?? 0} Items`}
+            </div>
             <div className="ov-stat-change green">
               <ArrowUpRight size={13} />
-              2 returns this week
+              Active or under review
             </div>
           </div>
           <div className="ov-stat-chart-col">
@@ -571,16 +381,16 @@ const filteredListings = useMemo(() => {
           </div>
         </div>
 
-        {/* Card 3 — Listed Items — Violet */}
+        {/* Card 3 — Listed Items */}
         <div className="ov-stat-card ov-stat-violet">
           <div className="ov-stat-body">
             <div className="ov-stat-top">
               <span className="ov-stat-label">Listed Items</span>
-              <span className="ov-stat-icon ov-icon-violet">
-                <BarChart2 size={18} />
-              </span>
+              <span className="ov-stat-icon ov-icon-violet"><BarChart2 size={18} /></span>
             </div>
-            <div className="ov-stat-value">{totalListings} Listings</div>
+            <div className="ov-stat-value">
+              {statsLoading ? '—' : `${stats?.listedItems ?? totalListings} Listings`}
+            </div>
             <div className="ov-stat-change violet">
               {activeListings} active · {pendingListings} pending
             </div>
@@ -590,19 +400,19 @@ const filteredListings = useMemo(() => {
           </div>
         </div>
 
-        {/* Card 4 — Pending Requests — Soft Orange */}
+        {/* Card 4 — Pending Requests */}
         <div className="ov-stat-card ov-stat-orange">
           <div className="ov-stat-body">
             <div className="ov-stat-top">
               <span className="ov-stat-label">Pending Requests</span>
-              <span className="ov-stat-icon ov-icon-orange">
-                <Clock size={18} />
-              </span>
+              <span className="ov-stat-icon ov-icon-orange"><Clock size={18} /></span>
             </div>
-            <div className="ov-stat-value">{pendingRequests.length} Requests</div>
+            <div className="ov-stat-value">
+              {statsLoading ? '—' : `${stats?.pendingRequests ?? 0} Requests`}
+            </div>
             <div className="ov-stat-change warning">
               <Clock size={13} />
-              Oldest waiting 2h
+              Awaiting review
             </div>
           </div>
           <div className="ov-stat-chart-col">
@@ -615,26 +425,26 @@ const filteredListings = useMemo(() => {
           <div className="ov-stat-body">
             <div className="ov-stat-top">
               <span className="ov-stat-label">Requests / Week</span>
-              <span className="ov-stat-icon ov-icon-blue">
-                <TrendingUp size={18} />
-              </span>
+              <span className="ov-stat-icon ov-icon-blue"><TrendingUp size={18} /></span>
             </div>
-            <div className="ov-stat-value">{requestsPerWeek}</div>
-            <div className="ov-stat-change muted">Based on active booking window</div>
+            <div className="ov-stat-value">
+              {statsLoading ? '—' : (stats?.requestsPerWeek ?? 0)}
+            </div>
+            <div className="ov-stat-change muted">Last 4 weeks average</div>
           </div>
         </div>
 
-        {/* Card 6 — Average Processing Time */}
+        {/* Card 6 — Avg Process Time */}
         <div className="ov-stat-card ov-stat-green">
           <div className="ov-stat-body">
             <div className="ov-stat-top">
               <span className="ov-stat-label">Avg Process Time</span>
-              <span className="ov-stat-icon ov-icon-green">
-                <Clock size={18} />
-              </span>
+              <span className="ov-stat-icon ov-icon-green"><Clock size={18} /></span>
             </div>
-            <div className="ov-stat-value">{avgProcessingTime}</div>
-            <div className="ov-stat-change muted">Pending: time since submission; completed: assumed ~2h</div>
+            <div className="ov-stat-value">
+              {statsLoading ? '—' : avgProcessDisplay}
+            </div>
+            <div className="ov-stat-change muted">Submitted → active</div>
           </div>
         </div>
 
@@ -647,141 +457,19 @@ const filteredListings = useMemo(() => {
           Export data
         </div>
         <div className="ov-export-controls">
-          <select className="ov-export-select" value={exportType} onChange={(e) => setExportType(e.target.value)}>
-            <option value="requests">Rental Requests</option>
-            <option value="listings">Listings</option>
-            <option value="earnings">Earnings</option>
-            <option value="analytics">Analytics</option>
-          </select>
           <button className="ov-export-btn" onClick={handleExport} disabled={exportDone}>
-            {exportDone ? 'Downloaded ✓' : 'Download CSV'}
+            {exportDone ? 'Downloaded ✓' : 'Download Activity CSV'}
           </button>
         </div>
       </div>
 
-      {/* ── Mid Row: Requests + Listings ── */}
+      {/* ── Mid Row: Listings + Earnings ── */}
       <div className="ov-mid-grid">
-        {/* Rental Requests */}
-        <div className="ov-card ov-requests-card">
-          <div className="ov-card-header">
-            <h2 className="ov-card-title">Rental Requests</h2>
-          </div>
-          
-<div className="ov-tabs">
-  <button
-    className={`ov-tab ${requestTab === 'pending' ? 'active' : ''}`}
-    onClick={() => setRequestTab('pending')}
-  >
-    Pending
-    <span className="ov-tab-badge">{pendingRequests.length}</span>
-  </button>
-
-  <button
-    className={`ov-tab ${requestTab === 'accepted' ? 'active' : ''}`}
-    onClick={() => setRequestTab('accepted')}
-  >
-    Accepted
-    <span className="ov-tab-badge">{acceptedRequests.length}</span>
-  </button>
-
-  <button
-    className={`ov-tab ${requestTab === 'declined' ? 'active' : ''}`}
-    onClick={() => setRequestTab('declined')}
-  >
-    Declined
-    <span className="ov-tab-badge">{declinedRequests.length}</span>
-  </button>
-</div>
-
-
-          <div className="ov-requests-list">
-            {displayedRequests.length > 0 ? (
-              displayedRequests.map((req) => (
-                <div key={req.id} className="ov-request-item">
-                  <div className="ov-request-top">
-                    <div className="ov-request-customer">
-                      <span
-                        className="ov-avatar"
-                        style={{ background: req.avatarColor }}
-                      >
-                        {req.avatar}
-                      </span>
-                      <div>
-                        <p className="ov-request-name">{req.customer}</p>
-                        <p className="ov-request-item-name">{req.item}</p>
-                      </div>
-                    </div>
-                    <div className="ov-request-meta">
-                      <span className="ov-request-price">{formatPHP(req.price)}</span>
-                      <span className="ov-request-time">{req.timeAgo}</span>
-                    </div>
-                  </div>
-                  <div className="ov-request-details">
-                    <span className="ov-request-detail-chip">
-                      <Calendar size={12} />
-                      {req.date}
-                    </span>
-                    <span className="ov-request-detail-chip">
-                      <Clock size={12} />
-                      {req.duration}
-                    </span>
-                    <span className="ov-request-detail-chip">
-                      <MapPin size={12} />
-                      {req.category}
-                    </span>
-                  </div>
-                  <p className="ov-request-message">"{req.message}"</p>
-                  
-<div className="ov-request-actions">
-  <button
-    className="ov-btn-accept"
-    onClick={() => updateRequestStatus(req.id, 'accepted')}
-  >
-    Accept
-  </button>
-
-  <button
-    className="ov-btn-decline"
-    onClick={() => updateRequestStatus(req.id, 'declined')}
-  >
-    Decline
-  </button>
-
-  <button
-    className="ov-btn-review"
-    onClick={() => navigate('/staff/rental-requests')}
-  >
-    Review
-  </button>
-</div>
-
-                </div>
-              ))
-            ) : (
-              <div className="ov-empty-state">
-                <CheckCircle2 size={32} color="#D1D5DB" />
-                <p>No {requestTab} requests</p>
-              </div>
-            )}
-          </div>
-
-          <button
-            className="ov-view-all-link"
-            onClick={() => navigate('/staff/rental-requests')}
-          >
-            View all rental requests
-            <ChevronRight size={15} />
-          </button>
-        </div>
-
-        {/* My Listings */}
+        {/* Listings */}
         <div className="ov-card ov-listings-card">
           <div className="ov-card-header">
-            <h2 className="ov-card-title">My Listings</h2>
-            <button
-              className="ov-manage-link"
-              onClick={() => navigate('/staff/listings')}
-            >
+            <h2 className="ov-card-title">Listings</h2>
+            <button className="ov-manage-link" onClick={() => navigate('/admin/items')}>
               Manage
             </button>
           </div>
@@ -808,55 +496,48 @@ const filteredListings = useMemo(() => {
               <Filter size={14} />
             </button>
           </div>
-
           <div className="ov-listings-list">
             {filteredListings.length === 0 ? (
               <div className="ov-empty-state">
                 <Package size={32} color="#D1D5DB" />
-                <p>No listings found</p>
+                <p>{statsLoading ? 'Loading…' : 'No listings found'}</p>
               </div>
             ) : (
-              filteredListings.map((listing) => (
-                <div key={listing.id} className="ov-listing-item">
-                  <div
-                    className="ov-listing-thumb"
-                    style={{ background: listing.color + '20' }}
-                  >
-                    <ListingIcon type={listing.icon} color={listing.color} />
+              filteredListings.slice(0, 8).map((listing) => {
+                const statusLabel = listing.isActive && listing.isFeatured ? 'active'
+                  : listing.isActive ? 'pending' : 'paused'
+                return (
+                  <div key={listing.id} className="ov-listing-item">
+                    <div className="ov-listing-thumb" style={{ background: '#2563EB20' }}>
+                      <Camera size={16} color="#2563EB" />
+                    </div>
+                    <div className="ov-listing-info">
+                      <p className="ov-listing-name">{listing.title}</p>
+                      <p className="ov-listing-price">₱{listing.price}/day</p>
+                    </div>
+                    <span className={`ov-listing-status ov-ls-${statusLabel}`}>
+                      {statusLabel.charAt(0).toUpperCase() + statusLabel.slice(1)}
+                    </span>
                   </div>
-                  <div className="ov-listing-info">
-                    <p className="ov-listing-name">{listing.name}</p>
-                    <p className="ov-listing-price">{formatPHP(listing.price)}/day</p>
-                  </div>
-                  <span className={`ov-listing-status ov-ls-${listing.status}`}>
-                    {listing.status.charAt(0).toUpperCase() + listing.status.slice(1)}
-                  </span>
-                </div>
-              ))
+                )
+              })
             )}
           </div>
-
-          <button
-            className="ov-add-listing-btn"
-            onClick={() => navigate('/staff/listings')}
-          >
+          <button className="ov-add-listing-btn" onClick={() => navigate('/admin/items')}>
             <Plus size={15} />
             Add new item
           </button>
         </div>
-      </div>
 
-      {/* ── Bottom Row: Earnings + Activity ── */}
-      <div className="ov-bottom-grid">
-        {/* Earnings & Performance */}
+        {/* Earnings chart */}
         <div className="ov-card ov-earnings-card">
           <div className="ov-card-header">
             <div>
               <h2 className="ov-card-title">Earnings &amp; Performance</h2>
-              <p className="ov-card-subtitle">12% increase in October</p>
+              <p className="ov-card-subtitle">Monthly revenue from completed payments</p>
             </div>
             <div className="ov-earnings-total">
-              <span className="ov-earnings-value">₱42,350</span>
+              <span className="ov-earnings-value">{formatPHP(stats?.totalEarnings ?? 0)}</span>
               <span className="ov-earnings-label">Total earnings</span>
             </div>
           </div>
@@ -873,115 +554,73 @@ const filteredListings = useMemo(() => {
             ))}
           </div>
 
-          <BarChart data={earningsData} />
+          {earningsChartData.length > 0
+            ? <BarChart data={earningsChartData} />
+            : <div style={{ padding: '24px', textAlign: 'center', color: '#94a3b8' }}>
+                {statsLoading ? 'Loading…' : 'No revenue data yet.'}
+              </div>
+          }
 
-          <div className="ov-performance-row">
-            <div className="ov-perf-item">
-              <span className="ov-perf-value">1,247</span>
-              <span className="ov-perf-label">Total Views</span>
-            </div>
-            <div className="ov-perf-divider" />
-            <div className="ov-perf-item">
-              <span className="ov-perf-value">34</span>
-              <span className="ov-perf-label">Inquiries</span>
-            </div>
-            <div className="ov-perf-divider" />
-            <div className="ov-perf-item">
-              <span className="ov-perf-value">8.2%</span>
-              <span className="ov-perf-label">Conversion</span>
-            </div>
-          </div>
-
-          <div className="ov-category-row">
-            <p className="ov-category-heading">Revenue by category</p>
-            <div className="ov-categories">
-              {[
-                { label: 'Cameras', pct: 60, color: '#2563EB' },
-                { label: 'Outdoor', pct: 25, color: '#10B981' },
-                { label: 'Drones', pct: 15, color: '#F59E0B' },
-              ].map((c) => (
-                <div key={c.label} className="ov-cat-item">
-                  <div className="ov-cat-label-row">
-                    <span className="ov-cat-dot" style={{ background: c.color }} />
-                    <span className="ov-cat-label">{c.label}</span>
-                    <span className="ov-cat-pct">{c.pct}%</span>
+          {categoryRows.length > 0 && (
+            <div className="ov-category-row">
+              <p className="ov-category-heading">Revenue by category</p>
+              <div className="ov-categories">
+                {categoryRows.map((c) => (
+                  <div key={c.label} className="ov-cat-item">
+                    <div className="ov-cat-label-row">
+                      <span className="ov-cat-dot" style={{ background: c.color }} />
+                      <span className="ov-cat-label">{c.label}</span>
+                      <span className="ov-cat-pct">{c.pct}%</span>
+                    </div>
+                    <div className="ov-cat-bar">
+                      <div className="ov-cat-bar-fill" style={{ width: `${c.pct}%`, background: c.color }} />
+                    </div>
                   </div>
-                  <div className="ov-cat-bar">
-                    <div
-                      className="ov-cat-bar-fill"
-                      style={{ width: `${c.pct}%`, background: c.color }}
-                    />
-                  </div>
-                </div>
-              ))}
+                ))}
+              </div>
             </div>
-          </div>
+          )}
 
-          <button
-            className="ov-view-all-link"
-            onClick={() => navigate('/admin/earnings')}
-          >
-            View transaction history
+          <button className="ov-view-all-link" onClick={() => navigate('/admin/earnings')}>
+            View full earnings page
             <ChevronRight size={15} />
           </button>
         </div>
+      </div>
 
-        {/* Recent Activity */}
-        <div className="ov-card ov-activity-card">
+      {/* ── Bottom Row: Recent Activity ── */}
+      <div className="ov-bottom-grid">
+        <div className="ov-card ov-activity-card" style={{ gridColumn: '1 / -1' }}>
           <div className="ov-card-header">
             <h2 className="ov-card-title">Recent Activity</h2>
-            <button className="ov-icon-btn" aria-label="More activity options">
-              <MoreHorizontal size={18} />
+            <button className="ov-icon-btn" onClick={loadDashboard} aria-label="Refresh activity">
+              <RefreshCw size={18} />
             </button>
           </div>
 
           <div className="ov-activity-list">
-            {RECENT_ACTIVITY.map((a) => (
+            {recentActivity.length === 0 ? (
+              <div className="ov-empty-state" style={{ padding: '24px 0' }}>
+                <CheckCircle2 size={32} color="#D1D5DB" />
+                <p>{statsLoading ? 'Loading…' : 'No recent activity'}</p>
+              </div>
+            ) : recentActivity.map((a) => (
               <div key={a.id} className="ov-activity-item">
-                <span
-                  className="ov-activity-icon"
-                  style={{ background: a.iconBg }}
-                >
-                  <a.icon size={16} color={a.iconColor} />
+                <span className="ov-activity-icon" style={{ background: '#2563EB15' }}>
+                  <CreditCard size={16} color="#2563EB" />
                 </span>
                 <div className="ov-activity-info">
-                  <p className="ov-activity-title">{a.title}</p>
-                  <p className="ov-activity-desc">{a.desc}</p>
+                  <p className="ov-activity-title">{a.type}</p>
+                  <p className="ov-activity-desc">{a.description}</p>
                 </div>
-                <span className="ov-activity-time">{a.time}</span>
+                <span className="ov-activity-time">
+                  {new Date(a.timestamp).toLocaleDateString('en-PH', { month: 'short', day: 'numeric' })}
+                </span>
               </div>
             ))}
           </div>
 
-          {/* Upcoming Return Notification */}
-          <div className="ov-upcoming-return">
-            <div className="ov-upcoming-top">
-              <span className="ov-upcoming-badge">
-                <AlertCircle size={13} />
-                Upcoming Return
-              </span>
-            </div>
-            <div className="ov-upcoming-body">
-              <div className="ov-upcoming-info">
-                <p className="ov-upcoming-name">Sony Alpha 7 III</p>
-                <p className="ov-upcoming-time">
-                  <Clock size={12} />
-                  Tomorrow, 10:00 AM
-                </p>
-              </div>
-              <button
-                className="ov-track-btn"
-                onClick={() => navigate('/staff/active-tracking')}
-              >
-                Track
-              </button>
-            </div>
-          </div>
-
-          <button
-            className="ov-view-all-link"
-            onClick={() => navigate('/admin/notifications')}
-          >
+          <button className="ov-view-all-link" onClick={() => navigate('/admin/notifications')}>
             View all activity
             <ChevronRight size={15} />
           </button>

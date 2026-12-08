@@ -26,4 +26,15 @@ public interface IAdminService
     // ── Items (listings) dashboard ──────────────────────────────────────
     Task<IEnumerable<AdminItemDto>> GetAdminItemsAsync();
     Task<AdminItemDto> CreateAdminItemAsync(AdminItemCreateRequest request);
+
+    // ── Reviews dashboard ──────────────────────────────────────────────
+    Task<IEnumerable<AdminReviewDto>> GetAdminReviewsAsync();
+    Task<AdminReviewDto?> UpdateReviewStatusAsync(int reviewId, string status);
+
+    // ── Overview / Analytics ─────────────────────────────────────────────
+    Task<AdminOverviewStatsDto> GetOverviewStatsAsync();
+    Task<IEnumerable<RevenueByCategoryDto>> GetRevenueByCategoryAsync();
+    Task<IEnumerable<AdminActivityDto>> GetRecentActivityAsync(int limit = 10);
+    Task<IEnumerable<MonthlyEarningsDto>> GetMonthlyEarningsAsync(int months = 6);
+    Task<AdminEarningsDto> GetEarningsDataAsync();
 }

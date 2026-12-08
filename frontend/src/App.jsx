@@ -18,6 +18,7 @@ const AdminRentalRequests = lazy(() => import('./pages/adminpages/AdminRentalReq
 const AdminStaffApplications = lazy(() => import('./pages/adminpages/AdminStaffApplications'))
 const AdminStaff = lazy(() => import('./pages/adminpages/AdminStaff'))
 const AdminEarnings = lazy(() => import('./pages/adminpages/AdminEarnings'))
+const AdminAnalytics = lazy(() => import('./pages/adminpages/AdminAnalytics'))
 const AdminReviews = lazy(() => import('./pages/adminpages/AdminReviews'))
 const AdminNotifications = lazy(() => import('./pages/adminpages/AdminNotifications'))
 const AdminProfile = lazy(() => import('./pages/adminpages/AdminProfile'))
@@ -441,7 +442,7 @@ export default function App() {
           <Route path="staff" element={<AdminStaff />} />
           <Route path="customers" element={<Customers />} />
           <Route path="earnings" element={<AdminEarnings />} />
-          <Route path="analytics" element={<Reports />} />
+          <Route path="analytics" element={<AdminAnalytics />} />
           <Route path="reviews" element={<AdminReviews />} />
           <Route path="notifications" element={<AdminNotifications />} />
           <Route path="reports" element={<Reports />} />

@@ -500,6 +500,39 @@ async function mockApiFetch(url, options = {}) {
     return jsonResponse({ id, renterName: 'Dana Cruz', itemTitle: 'Canon EOS R5 Camera', startDate: '2026-12-05', endDate: '2026-12-08', status: body.status || 'submitted', paymentMethod: 'gcash', total: 135 })
   }
 
+  // ── Staff workspace endpoints (mirrors admin, accessible to Staff role) ──
+  const DEMO_BOOKINGS = [
+    { id: 101, renterName: 'Dana Cruz', renterEmail: 'dana@example.com', itemTitle: 'Canon EOS R5 Camera', startDate: '2026-12-05', endDate: '2026-12-08', status: 'active', paymentMethod: 'gcash', total: 135 },
+    { id: 102, renterName: 'Miguel Santos', renterEmail: 'miguel@example.com', itemTitle: 'PlayStation 5 Console', startDate: '2026-12-06', endDate: '2026-12-10', status: 'submitted', paymentMethod: 'cod', total: 100 },
+    { id: 103, renterName: 'Ana Reyes', renterEmail: 'ana@example.com', itemTitle: 'DeWalt Drill Set', startDate: '2026-11-20', endDate: '2026-11-23', status: 'completed', paymentMethod: 'paymaya', total: 45 },
+  ]
+
+  if (requestUrl.pathname === '/api/staff/bookings' && method === 'GET') {
+    return jsonResponse(DEMO_BOOKINGS)
+  }
+
+  if (/^\/api\/staff\/bookings\/\d+\/status$/.test(requestUrl.pathname) && method === 'PATCH') {
+    const id = Number(requestUrl.pathname.split('/')[4])
+    const booking = DEMO_BOOKINGS.find(b => b.id === id) || DEMO_BOOKINGS[0]
+    return jsonResponse({ ...booking, id, status: body.status || 'submitted' })
+  }
+
+  if (requestUrl.pathname === '/api/staff/listings' && method === 'GET') {
+    return jsonResponse(mockItems.map(item => ({
+      id: item.id,
+      title: item.title,
+      owner: item.owner || 'Sample Owner',
+      pricePeriod: `₱${item.price || 0}/day`,
+      status: item.available !== false ? 'active' : 'pending',
+      imageUrl: Array.isArray(item.images) && item.images.length > 0 ? item.images[0] : (item.image || ''),
+    })))
+  }
+
+  if (/^\/api\/staff\/listings\/\d+\/approvals$/.test(requestUrl.pathname) && method === 'POST') {
+    const id = Number(requestUrl.pathname.split('/')[4])
+    return jsonResponse({ listingId: id, decision: body.decision || 'approved', reviewedAt: new Date().toISOString() }, 201)
+  }
+
   if (requestUrl.pathname === '/api/admin/customers' && method === 'GET') {
     return jsonResponse([
       { id: 1, name: 'Dana Cruz', email: 'dana@example.com', status: 'active', createdAt: '2026-11-10T08:00:00Z' },

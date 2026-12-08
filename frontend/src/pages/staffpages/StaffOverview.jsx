@@ -13,49 +13,10 @@ import {
   SendHorizonal,
 } from 'lucide-react'
 import { useApp } from '../../contexts/AppContext'
+import { apiFetch } from '../../lib/api'
 import { getStaffComplaintThreads } from '../../lib/staffMessages'
 import '../adminpages/AdminOverview.css'
 import './StaffOverview.css'
-
-// ─── Mock pending rental requests (mirrors the admin overview samples) ───
-const PENDING_REQUESTS = [
-  {
-    id: 1,
-    customer: 'Mia Reyes',
-    avatar: 'MR',
-    avatarColor: '#6366F1',
-    item: 'Sony Alpha 7 III Camera',
-    category: 'Cameras',
-    date: 'Nov 29 – Dec 3, 2026',
-    duration: '5 days',
-    price: 2225,
-    timeAgo: '12m ago',
-  },
-  {
-    id: 2,
-    customer: 'Paolo Cruz',
-    avatar: 'PC',
-    avatarColor: '#0EA5E9',
-    item: 'DJI Mini 3 Pro Drone',
-    category: 'Drones',
-    date: 'Nov 30 – Dec 2, 2026',
-    duration: '3 days',
-    price: 1200,
-    timeAgo: '45m ago',
-  },
-  {
-    id: 3,
-    customer: 'Ana Lim',
-    avatar: 'AL',
-    avatarColor: '#10B981',
-    item: 'Coleman Sundome Tent',
-    category: 'Outdoor',
-    date: 'Dec 5 – Dec 8, 2026',
-    duration: '4 days',
-    price: 800,
-    timeAgo: '2h ago',
-  },
-]
 
 const lastMessageOf = thread => (Array.isArray(thread?.messages) && thread.messages.length > 0
   ? thread.messages[thread.messages.length - 1]
@@ -75,19 +36,27 @@ const timeAgoLabel = iso => {
 
 export default function StaffOverview() {
   const navigate = useNavigate()
-  const { user, items, rentals } = useApp()
+  const { user } = useApp()
   const [threads, setThreads] = useState([])
+  const [bookings, setBookings] = useState([])
 
   const loadThreads = useCallback(() => {
+    try { setThreads(getStaffComplaintThreads()) } catch { setThreads([]) }
+  }, [])
+
+  const loadBookings = useCallback(async () => {
     try {
-      setThreads(getStaffComplaintThreads())
-    } catch {
-      setThreads([])
-    }
+      const res = await apiFetch('/api/staff/bookings')
+      if (res.ok) {
+        const data = await res.json()
+        setBookings(Array.isArray(data) ? data : [])
+      }
+    } catch { /* non-fatal — counts default to 0 */ }
   }, [])
 
   useEffect(() => {
     loadThreads()
+    loadBookings()
     const handleUpdated = () => loadThreads()
     window.addEventListener('storage', handleUpdated)
     window.addEventListener('rentify:staff-messages-updated', handleUpdated)
@@ -95,10 +64,11 @@ export default function StaffOverview() {
       window.removeEventListener('storage', handleUpdated)
       window.removeEventListener('rentify:staff-messages-updated', handleUpdated)
     }
-  }, [loadThreads])
+  }, [loadThreads, loadBookings])
 
-  const openThreads = useMemo(() => threads.filter(thread => thread.status === 'open'), [threads])
-  const activeRentals = rentals.filter(rental => rental.status === 'active' || rental.status === 'upcoming').length
+  const openThreads = useMemo(() => threads.filter(t => t.status === 'open'), [threads])
+  const pendingBookings = bookings.filter(b => b.status === 'submitted' || b.status === 'under_review')
+  const activeRentals = bookings.filter(b => b.status === 'active').length
 
   const stats = [
     {
@@ -115,7 +85,7 @@ export default function StaffOverview() {
       variant: 'blue',
       icon: Clock,
       label: 'Pending Requests',
-      value: PENDING_REQUESTS.length,
+      value: pendingBookings.length,
       change: 'awaiting review',
       to: '/staff/rental-requests',
     },
@@ -133,7 +103,7 @@ export default function StaffOverview() {
       variant: 'violet',
       icon: Package,
       label: 'Listings',
-      value: items.length,
+      value: bookings.length > 0 ? bookings.length : '—',
       change: 'on the marketplace',
       to: '/staff/listings',
     },
@@ -197,25 +167,29 @@ export default function StaffOverview() {
             </button>
           </div>
           <div className="ov-requests-list">
-            {PENDING_REQUESTS.map(request => (
-              <div className="ov-request-item" key={request.id}>
+            {pendingBookings.length === 0 ? (
+              <div className="so-complaints-empty">
+                <CheckCircle2 size={30} color="#10B981" />
+                <p>No pending requests right now.</p>
+              </div>
+            ) : pendingBookings.slice(0, 3).map(b => (
+              <div className="ov-request-item" key={b.id}>
                 <div className="ov-request-top">
                   <div className="ov-request-customer">
-                    <span className="ov-avatar" style={{ background: request.avatarColor }}>{request.avatar}</span>
+                    <span className="ov-avatar" style={{ background: '#6366F1' }}>
+                      {(b.renterName || '').split(' ').map(p => p[0]).join('').slice(0, 2).toUpperCase()}
+                    </span>
                     <div>
-                      <p className="ov-request-name">{request.customer}</p>
-                      <p className="ov-request-item-name">{request.item}</p>
+                      <p className="ov-request-name">{b.renterName}</p>
+                      <p className="ov-request-item-name">{b.itemTitle}</p>
                     </div>
                   </div>
                   <div className="ov-request-meta">
-                    <span className="ov-request-price">${request.price.toLocaleString()}</span>
-                    <span className="ov-request-time">{request.timeAgo}</span>
+                    <span className="ov-request-price">₱{Number(b.total).toLocaleString()}</span>
                   </div>
                 </div>
                 <div className="ov-request-details">
-                  <span className="ov-request-detail-chip"><Clock size={12} /> {request.duration}</span>
-                  <span className="ov-request-detail-chip">{request.date}</span>
-                  <span className="ov-request-detail-chip">{request.category}</span>
+                  <span className="ov-request-detail-chip"><Clock size={12} /> {b.paymentMethod?.toUpperCase()}</span>
                 </div>
                 <div className="ov-request-actions">
                   <button className="ov-btn-review" onClick={() => navigate('/staff/rental-requests')}>

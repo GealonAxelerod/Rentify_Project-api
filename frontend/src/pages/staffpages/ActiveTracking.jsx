@@ -2,6 +2,7 @@ import { useState, useEffect, useCallback } from 'react'
 import './ActiveTracking.css'
 import { MapPin, Package, Clock, CheckCircle, Search, RefreshCw } from 'lucide-react'
 import { apiFetch } from '../../lib/api'
+import { getApiErrorMessage } from '../../lib/apiErrors'
 
 function formatDate(dateStr) {
   if (!dateStr) return ''
@@ -32,9 +33,10 @@ export default function ActiveTracking() {
     setLoading(true)
     setError('')
     try {
-      const res = await apiFetch('/api/admin/bookings')
-      if (!res.ok) throw new Error('Failed to load bookings')
+      const res = await apiFetch('/api/staff/bookings')
+      if (!res.ok) throw new Error(await getApiErrorMessage(res, 'Failed to load bookings'))
       const data = await res.json()
+      if (!Array.isArray(data)) throw new Error('Unexpected response format')
       // Only show non-cancelled bookings in tracking
       const active = data.filter(b => b.status !== 'cancelled')
       setTrackingData(active.map(b => ({

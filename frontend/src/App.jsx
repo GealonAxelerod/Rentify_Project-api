@@ -14,7 +14,6 @@ import RentalAssistant from './components/RentalAssistant'
 const AdminLogin = lazy(() => import('./pages/adminpages/AdminLogin'))
 const AdminLayout = lazy(() => import('./components/AdminLayout'))
 const AdminOverview = lazy(() => import('./pages/adminpages/AdminOverview'))
-const AdminRentalRequests = lazy(() => import('./pages/adminpages/AdminRentalRequests'))
 const AdminStaffApplications = lazy(() => import('./pages/adminpages/AdminStaffApplications'))
 const AdminStaff = lazy(() => import('./pages/adminpages/AdminStaff'))
 const AdminEarnings = lazy(() => import('./pages/adminpages/AdminEarnings'))
@@ -34,8 +33,9 @@ const StaffMessages = lazy(() => import('./pages/staffpages/StaffMessages'))
 const StaffProfile = lazy(() => import('./pages/staffpages/StaffProfile'))
 const ActiveTracking = lazy(() => import('./pages/staffpages/ActiveTracking'))
 const CategoriesSearch = lazy(() => import('./pages/staffpages/CategoriesSearch'))
-const Rentals = lazy(() => import('./pages/customerpages/Rentals'))
-const Bookings = lazy(() => import('./pages/customerpages/Bookings'))
+const StaffRentalRequests = lazy(() => import('./pages/staffpages/StaffRentalRequests'))
+const StaffBookings = lazy(() => import('./pages/staffpages/StaffBookings'))
+const StaffListings = lazy(() => import('./pages/staffpages/StaffListings'))
 
 // Customer
 const Home = lazy(() => import('./pages/customerpages/Home'))
@@ -452,10 +452,10 @@ export default function App() {
         </Route>
         <Route path="/staff" element={<StaffLayout />}>
           <Route index element={<StaffOverview />} />
-          <Route path="rental-requests" element={<AdminRentalRequests />} />
-          <Route path="bookings" element={<Bookings />} />
+          <Route path="rental-requests" element={<StaffRentalRequests />} />
+          <Route path="bookings" element={<StaffBookings />} />
           <Route path="active-tracking" element={<ActiveTracking />} />
-          <Route path="listings" element={<Rentals />} />
+          <Route path="listings" element={<StaffListings />} />
           <Route path="categories" element={<CategoriesSearch />} />
           <Route path="messages" element={<StaffMessages />} />
           <Route path="profile" element={<StaffProfile />} />

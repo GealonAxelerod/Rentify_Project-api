@@ -4,6 +4,7 @@ using Microsoft.EntityFrameworkCore;
 using Rentify_Project_api.Data;
 using Rentify_Project_api.DTO.Incoming;
 using Rentify_Project_api.Models;
+using Rentify_Project_api.Services;
 
 namespace Rentify_Project_api.Controllers;
 
@@ -13,8 +14,13 @@ namespace Rentify_Project_api.Controllers;
 public class StaffController : ControllerBase
 {
     private readonly AppDbContext _context;
+    private readonly IAdminService _adminService;
 
-    public StaffController(AppDbContext context) => _context = context;
+    public StaffController(AppDbContext context, IAdminService adminService)
+    {
+        _context = context;
+        _adminService = adminService;
+    }
 
     /// <summary>Get all staff applications.</summary>
     [Authorize("AdminOnly")]
@@ -67,10 +73,103 @@ public class StaffController : ControllerBase
             UserId = request.UserId,
             ListingId = request.ListingId,
             Active = request.Active,
-            ActiveAt = request.Active ? DateTime.UtcNow : null // server clock, not the client's
+            ActiveAt = request.Active ? DateTime.UtcNow : null
         };
         _context.StaffAssignments.Add(assignment);
         await _context.SaveChangesAsync();
         return Ok(assignment);
+    }
+
+    // ── Staff workspace read endpoints (AdminOrStaff) ────────────────────
+
+    /// <summary>
+    /// Bookings list for the staff workspace — same projection as the admin
+    /// bookings dashboard but accessible to Staff role.
+    /// GET /api/staff/bookings
+    /// </summary>
+    [Authorize("AdminOrStaff")]
+    [HttpGet("bookings")]
+    public async Task<IActionResult> GetBookings()
+    {
+        var bookings = await _adminService.GetAdminBookingsAsync();
+        return Ok(bookings);
+    }
+
+    /// <summary>
+    /// Listings list for the staff workspace — same projection as the admin
+    /// items dashboard but accessible to Staff role.
+    /// GET /api/staff/listings
+    /// </summary>
+    [Authorize("AdminOrStaff")]
+    [HttpGet("listings")]
+    public async Task<IActionResult> GetListings()
+    {
+        var items = await _adminService.GetAdminItemsAsync();
+        return Ok(items);
+    }
+
+    /// <summary>
+    /// Approve or reject a listing from the staff workspace.
+    /// POST /api/staff/listings/{id}/approvals
+    /// </summary>
+    [Authorize("AdminOrStaff")]
+    [HttpPost("listings/{id}/approvals")]
+    public async Task<IActionResult> ApproveListing(int id, [FromBody] CreateApprovalRequest request)
+    {
+        if (!int.TryParse(User.FindFirst("sub")?.Value, out var reviewerUserId))
+            return Unauthorized();
+
+        var listing = await _context.Listings.FindAsync(id);
+        if (listing == null) return NotFound();
+
+        var approval = new ListingApproval
+        {
+            ListingId = id,
+            ReviewerUserId = reviewerUserId,
+            Decision = request.Decision,
+            ReviewedAt = DateTime.UtcNow,
+            Notes = request.Notes
+        };
+        _context.ListingApprovals.Add(approval);
+
+        // Reflect decision on the listing status
+        if (request.Decision?.ToLowerInvariant() == "approved")
+            listing.Status = "active";
+        else if (request.Decision?.ToLowerInvariant() == "rejected")
+            listing.Status = "rejected";
+
+        await _context.SaveChangesAsync();
+        return Ok(approval);
+    }
+
+    /// <summary>
+    /// Update a booking's status from the staff workspace.
+    /// PATCH /api/staff/bookings/{id}/status
+    /// </summary>
+    [Authorize("AdminOrStaff")]
+    [HttpPatch("bookings/{id}/status")]
+    public async Task<IActionResult> UpdateBookingStatus(int id, [FromBody] UpdateStatusRequest request)
+    {
+        var rental = await _context.Rentals.FindAsync(id);
+        if (rental == null) return NotFound();
+
+        var oldStatus = rental.Status;
+        rental.Status = request.Status;
+        _context.RentalStatusHistories.Add(new RentalStatusHistory
+        {
+            RentalId = id,
+            OldStatus = oldStatus,
+            NewStatus = request.Status,
+            ChangedBy = int.TryParse(User.FindFirst("sub")?.Value, out var sub) ? sub : null,
+            ChangedAt = DateTime.UtcNow
+        });
+        await _context.SaveChangesAsync();
+
+        var updated = await _context.Rentals
+            .Include(r => r.Customer).ThenInclude(c => c!.User)
+            .Include(r => r.Listing).ThenInclude(l => l!.Category)
+            .Include(r => r.Payments)
+            .FirstAsync(r => r.RentalId == id);
+        return Ok(BookingMapper.Map(updated));
     }
 }

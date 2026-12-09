@@ -6,6 +6,7 @@ import {
   Shield,
   Clock,
   CheckCircle2,
+  XCircle,
 } from 'lucide-react'
 import { apiFetch } from '../../lib/api'
 import { getApiErrorMessage } from '../../lib/apiErrors'
@@ -21,6 +22,7 @@ export default function AdminStaff() {
   const [staff, setStaff] = useState([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
+  const [toggling, setToggling] = useState(null)
 
   const loadStaff = useCallback(async () => {
     setLoading(true)
@@ -38,6 +40,27 @@ export default function AdminStaff() {
   }, [])
 
   useEffect(() => { loadStaff() }, [loadStaff])
+
+  async function toggleStaffStatus(member) {
+    setToggling(member.staffId)
+    setError('')
+    const isCurrentlyActive = member.status ? member.status === 'active' : member.isActive !== false
+    const newStatus = isCurrentlyActive ? 'inactive' : 'active'
+    try {
+      const res = await apiFetch(`/api/admin/staff/${member.staffId}/status`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ status: newStatus }),
+      })
+      if (!res.ok) throw new Error(await getApiErrorMessage(res, 'Could not update staff status'))
+      const updated = await res.json()
+      setStaff(prev => prev.map(s => s.staffId === member.staffId ? updated : s))
+    } catch (err) {
+      setError(err.message || 'Could not update staff status')
+    } finally {
+      setToggling(null)
+    }
+  }
 
   const counts = useMemo(() => ({
     total: staff.length,
@@ -110,13 +133,15 @@ export default function AdminStaff() {
                 Staff accounts are created when applications are approved in the Applications page.
               </p>
             </div>
-          ) : staff.map(member => (
-            <article className="rr-request-card" key={member.staffId} style={{ borderLeftColor: '#10B981' }}>
+          ) : staff.map(member => {
+            const isActive = member.status ? member.status === 'active' : member.isActive !== false
+            return (
+            <article className="rr-request-card" key={member.staffId} style={{ borderLeftColor: isActive ? '#10B981' : '#EF4444' }}>
 
               {/* Top row */}
               <div className="rr-item-top">
                 <div className="rr-customer">
-                  <span className="rr-avatar" style={{ background: '#10B981' }}>
+                  <span className="rr-avatar" style={{ background: isActive ? '#10B981' : '#EF4444' }}>
                     <Shield size={16} />
                   </span>
                   <div className="rr-customer-info">
@@ -126,7 +151,9 @@ export default function AdminStaff() {
                 </div>
                 <div className="rr-meta-right">
                   <span className="rr-time-ago">Created {formatDate(member.createdAt) || '—'}</span>
-                  <span className="rr-status-badge rr-status-accepted">Active Staff</span>
+                  <span className={`rr-status-badge ${isActive ? 'rr-status-accepted' : 'rr-status-declined'}`}>
+                    {isActive ? 'Active Staff' : 'Deactivated'}
+                  </span>
                 </div>
               </div>
 
@@ -143,15 +170,32 @@ export default function AdminStaff() {
                 )}
               </div>
 
-              {/* Status note */}
-              <div className="rr-actions">
-                <span className="rr-accepted-note">
-                  <CheckCircle2 size={14} color="#059669" /> Staff account active — can sign in with email and password
-                </span>
+              {/* Status note & actions */}
+              <div className="rr-actions" style={{ justifyContent: 'space-between', alignItems: 'center' }}>
+                {isActive ? (
+                  <span className="rr-accepted-note">
+                    <CheckCircle2 size={14} color="#059669" /> Staff account active — can sign in with email and password
+                  </span>
+                ) : (
+                  <span className="rr-declined-note">
+                    <XCircle size={14} color="#DC2626" /> Account deactivated — login blocked until reactivated
+                  </span>
+                )}
+                <button
+                  className={isActive ? 'rr-btn-decline' : 'rr-btn-approve'}
+                  disabled={toggling === member.staffId}
+                  onClick={() => toggleStaffStatus(member)}
+                >
+                  {isActive ? <XCircle size={14} /> : <CheckCircle2 size={14} />}
+                  {toggling === member.staffId
+                    ? 'Updating…'
+                    : isActive ? 'Deactivate Account' : 'Activate Account'}
+                </button>
               </div>
 
             </article>
-          ))}
+            )
+          })}
         </div>
       </div>
 

@@ -20,11 +20,12 @@ public class AuthService : IAuthService
     private readonly IEmailService _emailService;
     private readonly IConfiguration _config;
     private readonly ILogger<AuthService> _logger;
+    private readonly IAdminNotificationBroadcaster? _broadcaster;
 
     private const int StaffApplicationLimit = 3;
     private const int OtpExpiryMinutes = 15;
 
-    public AuthService(AppDbContext context, IPasswordHasher<User> passwordHasher, JwtSettings jwtSettings, IEmailService emailService, IConfiguration config, ILogger<AuthService> logger)
+    public AuthService(AppDbContext context, IPasswordHasher<User> passwordHasher, JwtSettings jwtSettings, IEmailService emailService, IConfiguration config, ILogger<AuthService> logger, IAdminNotificationBroadcaster? broadcaster = null)
     {
         _context = context;
         _passwordHasher = passwordHasher;
@@ -32,6 +33,7 @@ public class AuthService : IAuthService
         _emailService = emailService;
         _config = config;
         _logger = logger;
+        _broadcaster = broadcaster;
     }
 
     // ── Login ────────────────────────────────────────────────────────────
@@ -46,12 +48,12 @@ public class AuthService : IAuthService
         if (user.LoginType == "Admin")
             return Fail();
 
-        // Deactivated by an admin on the Customers dashboard
-        if (!user.IsActive)
-            return Fail();
-
         if (!VerifyPassword(user, request.Password))
             return Fail();
+
+        // Deactivated by an admin — only an admin can lift the deactivation
+        if (!user.IsActive)
+            return new AuthResponse { Message = "Your account has been deactivated. Only an administrator can reactivate it." };
 
         // Mark customer online (staff have no Customer row, so this is a no-op for them)
         var customer = await _context.Customers.FirstOrDefaultAsync(c => c.CustomerId == user.UserId);
@@ -298,6 +300,15 @@ public class AuthService : IAuthService
         };
         await _context.Customers.AddAsync(customer);
         await _context.SaveChangesAsync();
+
+        var admin = await _context.Users.FirstOrDefaultAsync(u => u.LoginType == "Admin");
+        if (admin != null)
+        {
+            var fullName = $"{request.FirstName} {request.LastName}".Trim();
+            await NotifyUserAsync(admin.UserId, "CustomerRegistered",
+                $"New customer registered: {(string.IsNullOrEmpty(fullName) ? request.UserName : fullName)} ({request.Email}).",
+                "New customer registration");
+        }
 
         return new RegisterResponse { Message = "Registration successful" };
     }
@@ -595,13 +606,28 @@ public class AuthService : IAuthService
             await _context.SaveChangesAsync();
         }
 
-        await _context.Notifications.AddAsync(new Notification
+        var notification = new Notification
         {
             UserId = userId,
             NotificationTypeId = notifType.NotificationTypeId,
             Message = message,
             CreatedAt = DateTime.UtcNow
-        });
+        };
+        await _context.Notifications.AddAsync(notification);
         await _context.SaveChangesAsync();
+
+        var isAdmin = await _context.Users.AnyAsync(u => u.UserId == userId && u.LoginType == "Admin");
+        if (isAdmin)
+        {
+            _broadcaster?.Publish(new AdminNotificationDto
+            {
+                NotificationId = notification.NotificationId,
+                TypeName = notifType.TypeName,
+                Description = notifType.Description,
+                Message = notification.Message,
+                ReadAt = notification.ReadAt,
+                CreatedAt = notification.CreatedAt
+            });
+        }
     }
 }

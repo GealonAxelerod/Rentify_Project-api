@@ -13,7 +13,10 @@ public interface IAdminService
     Task<RegisterResponse> ResetStaffCodeAsync(int staffId);
     Task<RegisterResponse> CreateStaffAccountAsync(CreateStaffAccountRequest request);
     Task<IEnumerable<object>> GetAllStaffAsync();
-    Task<IEnumerable<Notification>> GetAdminNotificationsAsync();
+    Task<(string? Error, object? Staff)> UpdateStaffStatusAsync(int staffId, UpdateStatusRequest request);
+    Task<IEnumerable<AdminNotificationDto>> GetAdminNotificationsAsync();
+    Task<bool> MarkAdminNotificationReadAsync(int notificationId);
+    Task<int> MarkAllAdminNotificationsReadAsync();
     Task<IEnumerable<object>> GetAllUsersAsync();
     Task<IEnumerable<AdminBookingDto>> GetAdminBookingsAsync();
     Task<IEnumerable<RefundRequestDto>> GetRefundRequestsAsync();

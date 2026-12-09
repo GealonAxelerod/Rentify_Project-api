@@ -672,6 +672,7 @@ export async function apiFetch(url, options = {}) {
       sessionStorage.removeItem('rentify_access_token')
       localStorage.removeItem('rentify_token_expiry')
       sessionStorage.removeItem('rentify_token_expiry')
+      window.dispatchEvent(new CustomEvent('rentify:unauthorized'))
     }
   }
 

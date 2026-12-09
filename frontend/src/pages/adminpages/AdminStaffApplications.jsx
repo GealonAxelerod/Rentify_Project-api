@@ -25,7 +25,14 @@ function initials(name) {
 }
 
 // Map application status → the rr-* badge/tab keys defined in AdminRentalRequests.css
+const STATUS_META = {
+  pending:  { label: 'Pending',  color: 'orange', badge: 'pending',  border: '#F59E0B' },
+  approved: { label: 'Approved', color: 'green',  badge: 'accepted', border: '#10B981' },
+  rejected: { label: 'Rejected', color: 'red',    badge: 'declined', border: '#EF4444' },
+}
+
 const STATUS_TABS = [
+  { key: 'all',      label: 'All',      color: 'blue',   badge: 'all'      },
   { key: 'pending',  label: 'Pending',  color: 'orange', badge: 'pending'  },
   { key: 'approved', label: 'Approved', color: 'green',  badge: 'accepted' },
   { key: 'rejected', label: 'Rejected', color: 'red',    badge: 'declined' },
@@ -36,7 +43,7 @@ export default function AdminStaffApplications() {
   const { admin } = useAdmin()
   const [applications, setApplications] = useState([])
   const [loading, setLoading]           = useState(true)
-  const [activeTab, setActiveTab]       = useState('pending')
+  const [activeTab, setActiveTab]       = useState('all')
   const [updating, setUpdating]         = useState(null)
   const [error, setError]              = useState('')
   const [approvedApplication, setApprovedApplication] = useState(null)
@@ -67,13 +74,22 @@ export default function AdminStaffApplications() {
   useEffect(() => { loadApplications() }, [loadApplications])
 
   const counts = useMemo(() => ({
+    all:      applications.length,
     pending:  applications.filter(a => a.status === 'pending').length,
     approved: applications.filter(a => a.status === 'approved').length,
     rejected: applications.filter(a => a.status === 'rejected').length,
   }), [applications])
 
-  const visible = applications.filter(a => a.status === activeTab)
+  const visible = useMemo(() => {
+    if (activeTab === 'all') {
+      const order = { pending: 0, approved: 1, rejected: 2 }
+      return [...applications].sort((a, b) => (order[a.status] ?? 9) - (order[b.status] ?? 9) || b.id - a.id)
+    }
+    return applications.filter(a => a.status === activeTab)
+  }, [applications, activeTab])
   const activeTabDef = STATUS_TABS.find(tab => tab.key === activeTab)
+  const reviewedCount = counts.approved + counts.rejected
+  const completionPct = applications.length > 0 ? Math.round((reviewedCount / applications.length) * 100) : 0
 
   async function reviewApplication(application, decision) {
     if (!admin?.id) {
@@ -169,6 +185,44 @@ export default function AdminStaffApplications() {
           ))}
         </div>
 
+        {/* Overall Process Bar (visible in All view) */}
+        {activeTab === 'all' && applications.length > 0 && (
+          <div className="rr-process-overview">
+            <div className="rr-process-header">
+              <span>Overall Application Process</span>
+              <strong>{reviewedCount} of {applications.length} reviewed ({completionPct}%)</strong>
+            </div>
+            <div className="rr-process-bar" aria-label="Overall application process progress">
+              {counts.approved > 0 && (
+                <div
+                  className="rr-process-seg approved"
+                  style={{ width: `${(counts.approved / applications.length) * 100}%` }}
+                  title={`Approved: ${counts.approved}`}
+                />
+              )}
+              {counts.rejected > 0 && (
+                <div
+                  className="rr-process-seg rejected"
+                  style={{ width: `${(counts.rejected / applications.length) * 100}%` }}
+                  title={`Rejected: ${counts.rejected}`}
+                />
+              )}
+              {counts.pending > 0 && (
+                <div
+                  className="rr-process-seg pending"
+                  style={{ width: `${(counts.pending / applications.length) * 100}%` }}
+                  title={`Pending: ${counts.pending}`}
+                />
+              )}
+            </div>
+            <div className="rr-process-legend">
+              <span><i className="dot pending" /> Pending Review ({counts.pending})</span>
+              <span><i className="dot approved" /> Approved &amp; Staff Created ({counts.approved})</span>
+              <span><i className="dot rejected" /> Rejected ({counts.rejected})</span>
+            </div>
+          </div>
+        )}
+
         {loading && <div className="rr-empty" style={{ padding: '40px 0' }}><RefreshCw size={28} style={{ animation: 'spin 1s linear infinite' }} /></div>}
 
         {error && <div className="auth-error" style={{ margin: '12px 20px' }} role="alert">{error}</div>}
@@ -177,10 +231,12 @@ export default function AdminStaffApplications() {
           {!loading && visible.length === 0 ? (
             <div className="rr-empty">
               <CheckCircle2 size={36} color="#CBD5E1" />
-              <p>No {activeTabDef ? activeTabDef.label.toLowerCase() : ''} applications</p>
+              <p>No {activeTab === 'all' ? '' : (activeTabDef ? activeTabDef.label.toLowerCase() + ' ' : '')}applications</p>
             </div>
-          ) : visible.map(application => (
-            <article className="rr-request-card" key={application.id}>
+          ) : visible.map(application => {
+            const statusMeta = STATUS_META[application.status] || STATUS_META.pending
+            return (
+            <article className="rr-request-card" key={application.id} style={{ borderLeftColor: statusMeta.border }}>
 
               {/* Top row: Name | Status */}
               <div className="rr-item-top">
@@ -194,11 +250,26 @@ export default function AdminStaffApplications() {
                   </div>
                 </div>
                 <div className="rr-meta-right">
-                  <span className="rr-time-ago">Reviewed {formatDate(application.reviewedAt) || '—'}</span>
-                  <span className={`rr-status-badge rr-status-${activeTabDef.badge}`}>
-                    {activeTabDef.label}
+                  <span className="rr-time-ago">
+                    {application.reviewedAt ? `Reviewed ${formatDate(application.reviewedAt)}` : `Applied ${formatDate(application.createdAt) || '—'}`}
+                  </span>
+                  <span className={`rr-status-badge rr-status-${statusMeta.badge}`}>
+                    {statusMeta.label}
                   </span>
                 </div>
+              </div>
+
+              {/* Process steps */}
+              <div className="rr-app-steps">
+                <span className="rr-app-step done">1. Submitted</span>
+                <span className="rr-app-step-sep">→</span>
+                <span className={`rr-app-step ${application.status === 'pending' ? 'current' : 'done'}`}>
+                  2. Admin Review
+                </span>
+                <span className="rr-app-step-sep">→</span>
+                <span className={`rr-app-step ${application.status === 'approved' ? 'done' : application.status === 'rejected' ? 'rejected' : ''}`}>
+                  3. {application.status === 'approved' ? 'Staff Account Created' : application.status === 'rejected' ? 'Rejected' : 'Decision'}
+                </span>
               </div>
 
               {/* Chips */}
@@ -246,7 +317,8 @@ export default function AdminStaffApplications() {
               )}
 
             </article>
-          ))}
+            )
+          })}
         </div>
       </div>
 

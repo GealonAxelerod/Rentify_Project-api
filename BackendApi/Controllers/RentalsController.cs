@@ -14,8 +14,13 @@ namespace Rentify_Project_api.Controllers;
 public class RentalsController : ControllerBase
 {
     private readonly AppDbContext _context;
+    private readonly IAdminNotificationBroadcaster? _broadcaster;
 
-    public RentalsController(AppDbContext context) => _context = context;
+    public RentalsController(AppDbContext context, IAdminNotificationBroadcaster? broadcaster = null)
+    {
+        _context = context;
+        _broadcaster = broadcaster;
+    }
 
     /// <summary>Get all rentals.</summary>
     [Authorize("AdminOnly")]
@@ -182,6 +187,10 @@ public class RentalsController : ControllerBase
                 $"Your booking for '{listing.Title}' (Ref: {trackingNumber}) has been submitted.",
                 "Rental booking submitted");
             await _context.SaveChangesAsync();
+
+            await AdminNotificationHelper.NotifyAdminAsync(_context, _broadcaster, "Booking",
+                $"New booking #{rental.RentalId} for '{listing.Title}' (Ref: {trackingNumber}) — Total: ₱{total:N2}.",
+                "New rental booking");
 
             bookings.Add(new
             {
@@ -384,6 +393,10 @@ public class RentalsController : ControllerBase
         };
         _context.Refunds.Add(refund);
         await _context.SaveChangesAsync();
+
+        await AdminNotificationHelper.NotifyAdminAsync(_context, _broadcaster, "Payout",
+            $"New refund request #{refund.RefundId} for Rental #{rental.RentalId} (₱{refund.Amount:N2}).",
+            "Refund request submitted");
 
         // Rebuild the navigation graph and return the same shape the admin UI uses.
         var saved = await _context.Refunds

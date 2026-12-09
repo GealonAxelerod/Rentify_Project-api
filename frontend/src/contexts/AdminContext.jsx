@@ -31,14 +31,31 @@ export function AdminProvider({ children }) {
   }, [admin])
 
   const signAdminIn = (profile) => {
+    const safeName = profile.name || 'Admin'
     const safeAdmin = {
       id: profile.id,
-      name: profile.name,
+      name: safeName,
       email: profile.email,
       role: profile.role,
+      avatar: profile.avatar || safeName.slice(0, 2).toUpperCase(),
     }
     sessionStorage.setItem(STORAGE_KEY, JSON.stringify(safeAdmin))
     setAdmin(safeAdmin)
+  }
+
+  const updateAdminProfile = (updates) => {
+    setAdmin(prev => {
+      if (!prev) return prev
+      const nextName = updates.name !== undefined ? updates.name : prev.name
+      const next = {
+        ...prev,
+        ...updates,
+        name: nextName,
+        avatar: (nextName || 'AD').slice(0, 2).toUpperCase(),
+      }
+      sessionStorage.setItem(STORAGE_KEY, JSON.stringify(next))
+      return next
+    })
   }
 
   const adminLogin = async ({ email, password }) => {
@@ -94,7 +111,7 @@ export function AdminProvider({ children }) {
 
   return (
     <AdminContext.Provider
-      value={{ admin, isAdmin: Boolean(admin && admin.role === 'admin'), adminLogin, adminLogout }}
+      value={{ admin, isAdmin: Boolean(admin && admin.role === 'admin'), adminLogin, adminLogout, updateAdminProfile }}
     >
       {children}
     </AdminContext.Provider>

@@ -158,3 +158,95 @@
   border-color: var(--line-1);
   color: var(--ink-2);
 }
+
+/* Overall application process overview */
+.rr-process-overview {
+  margin: 14px 20px 4px;
+  padding: 14px 16px;
+  border-radius: 12px;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+}
+
+.rr-process-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 12.5px;
+  color: var(--ink-3);
+  margin-bottom: 10px;
+}
+.rr-process-header strong {
+  color: var(--ink-1);
+}
+
+.rr-process-bar {
+  display: flex;
+  height: 8px;
+  border-radius: 999px;
+  overflow: hidden;
+  background: var(--surface-1);
+  gap: 2px;
+}
+.rr-process-seg.approved { background: #10B981; }
+.rr-process-seg.rejected { background: #EF4444; }
+.rr-process-seg.pending  { background: #F59E0B; }
+
+.rr-process-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16px;
+  margin-top: 10px;
+  font-size: 12px;
+  color: var(--ink-3);
+}
+.rr-process-legend span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.rr-process-legend .dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  display: inline-block;
+}
+.rr-process-legend .dot.pending  { background: #F59E0B; }
+.rr-process-legend .dot.approved { background: #10B981; }
+.rr-process-legend .dot.rejected { background: #EF4444; }
+
+.rr-app-steps {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 10px 0 4px;
+  font-size: 12px;
+}
+.rr-app-step {
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: var(--surface-2);
+  color: var(--ink-4);
+  border: 1px solid var(--border);
+  font-weight: 500;
+}
+.rr-app-step.done {
+  background: rgba(16, 185, 129, 0.12);
+  color: #10B981;
+  border-color: rgba(16, 185, 129, 0.3);
+}
+.rr-app-step.current {
+  background: rgba(245, 158, 11, 0.12);
+  color: #F59E0B;
+  border-color: rgba(245, 158, 11, 0.3);
+}
+.rr-app-step.rejected {
+  background: rgba(239, 68, 68, 0.12);
+  color: #EF4444;
+  border-color: rgba(239, 68, 68, 0.3);
+}
+.rr-app-step-sep {
+  color: var(--ink-4);
+  font-size: 11px;
+}

@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
@@ -16,11 +17,13 @@ public class AdminController : ControllerBase
 {
     private readonly IAdminService _adminService;
     private readonly AppDbContext _context;
+    private readonly IAdminNotificationBroadcaster _broadcaster;
 
-    public AdminController(IAdminService adminService, AppDbContext context)
+    public AdminController(IAdminService adminService, AppDbContext context, IAdminNotificationBroadcaster broadcaster)
     {
         _adminService = adminService;
         _context = context;
+        _broadcaster = broadcaster;
     }
 
     // ── Staff applications ───────────────────────────────────────────────
@@ -126,6 +129,20 @@ public class AdminController : ControllerBase
         return Ok(staff);
     }
 
+    /// <summary>Activate or deactivate a staff account. Body: { "status": "active" | "inactive" }.</summary>
+    [HttpPatch("staff/{id:int}/status")]
+    public async Task<IActionResult> UpdateStaffStatus(int id, [FromBody] UpdateStatusRequest request)
+    {
+        if (!ModelState.IsValid) return BadRequest(ModelState);
+        var (error, staff) = await _adminService.UpdateStaffStatusAsync(id, request);
+        return error switch
+        {
+            "invalid_status" => BadRequest(new { error = "Staff status must be 'active' or 'inactive'." }),
+            "not_found" => NotFound(new { error = "Staff member not found." }),
+            _ => Ok(staff)
+        };
+    }
+
     // ── Notifications ────────────────────────────────────────────────────
     /// <summary>Get all notifications sent to the admin account.</summary>
     [HttpGet("notifications")]
@@ -133,6 +150,71 @@ public class AdminController : ControllerBase
     {
         var notifications = await _adminService.GetAdminNotificationsAsync();
         return Ok(notifications);
+    }
+
+    /// <summary>Mark a single admin notification as read.</summary>
+    [HttpPut("notifications/{id:int}/read")]
+    public async Task<IActionResult> MarkNotificationRead(int id)
+    {
+        var ok = await _adminService.MarkAdminNotificationReadAsync(id);
+        return ok ? NoContent() : NotFound(new { error = "Notification not found." });
+    }
+
+    /// <summary>Mark all admin notifications as read.</summary>
+    [HttpPut("notifications/read-all")]
+    public async Task<IActionResult> MarkAllNotificationsRead()
+    {
+        var updated = await _adminService.MarkAllAdminNotificationsReadAsync();
+        return Ok(new { updated });
+    }
+
+    /// <summary>Real-time Server-Sent Events stream for admin notifications.</summary>
+    [HttpGet("notifications/stream")]
+    public async Task StreamNotifications(CancellationToken cancellationToken)
+    {
+        Response.Headers["Content-Type"] = "text/event-stream";
+        Response.Headers["Cache-Control"] = "no-cache";
+        Response.Headers["Connection"] = "keep-alive";
+        Response.Headers["X-Accel-Buffering"] = "no";
+
+        var reader = _broadcaster.Subscribe(out var clientId);
+        try
+        {
+            await Response.WriteAsync(": connected\n\n", cancellationToken);
+            await Response.Body.FlushAsync(cancellationToken);
+
+            var jsonOptions = new JsonSerializerOptions(JsonSerializerDefaults.Web);
+            while (!cancellationToken.IsCancellationRequested)
+            {
+                using var heartbeatCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+                heartbeatCts.CancelAfter(TimeSpan.FromSeconds(25));
+                try
+                {
+                    if (await reader.WaitToReadAsync(heartbeatCts.Token))
+                    {
+                        while (reader.TryRead(out var notification))
+                        {
+                            var payload = JsonSerializer.Serialize(notification, jsonOptions);
+                            await Response.WriteAsync($"event: notification\ndata: {payload}\n\n", cancellationToken);
+                        }
+                        await Response.Body.FlushAsync(cancellationToken);
+                    }
+                }
+                catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+                {
+                    await Response.WriteAsync(": keepalive\n\n", cancellationToken);
+                    await Response.Body.FlushAsync(cancellationToken);
+                }
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            // Client disconnected cleanly
+        }
+        finally
+        {
+            _broadcaster.Unsubscribe(clientId);
+        }
     }
 
     // ── Users overview ───────────────────────────────────────────────────

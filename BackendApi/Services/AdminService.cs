@@ -15,13 +15,15 @@ public class AdminService : IAdminService
     private readonly IPasswordHasher<User> _passwordHasher;
     private readonly IEmailService _emailService;
     private readonly ILogger<AdminService> _logger;
+    private readonly IAdminNotificationBroadcaster? _broadcaster;
 
-    public AdminService(AppDbContext context, IPasswordHasher<User> passwordHasher, IEmailService emailService, ILogger<AdminService> logger)
+    public AdminService(AppDbContext context, IPasswordHasher<User> passwordHasher, IEmailService emailService, ILogger<AdminService> logger, IAdminNotificationBroadcaster? broadcaster = null)
     {
         _context = context;
         _passwordHasher = passwordHasher;
         _emailService = emailService;
         _logger = logger;
+        _broadcaster = broadcaster;
     }
 
     // ── Applications ────────────────────────────────────────────────────
@@ -290,22 +292,98 @@ public class AdminService : IAdminService
                 staffUserName = s.User != null ? s.User.UserName : string.Empty,
                 createdAt = s.CreatedAt,
                 applicationId = (int?)s.ApplicationId,
+                isActive = s.User != null && s.User.IsActive,
+                status = (s.User != null && s.User.IsActive) ? "active" : "inactive",
             })
             .ToListAsync<object>();
     }
 
+    public async Task<(string? Error, object? Staff)> UpdateStaffStatusAsync(int staffId, UpdateStatusRequest request)
+    {
+        var status = (request.Status ?? string.Empty).Trim().ToLowerInvariant();
+        if (status is not ("active" or "inactive"))
+            return ("invalid_status", null);
+
+        var staff = await _context.StaffMembers
+            .Include(s => s.User)
+            .FirstOrDefaultAsync(s => s.StaffId == staffId);
+        if (staff == null || staff.User == null)
+            return ("not_found", null);
+
+        staff.User.IsActive = status == "active";
+        await _context.SaveChangesAsync();
+
+        await NotifyAdminAsync(
+            status == "active" ? "AccountActivated" : "AccountDeactivated",
+            $"Staff account {staff.User.UserName} ({staff.User.Email}) was {(status == "active" ? "reactivated" : "deactivated")}.",
+            "Account status updated");
+
+        return (null, new
+        {
+            staffId = staff.StaffId,
+            staffEmail = staff.User.Email,
+            staffUserName = staff.User.UserName,
+            createdAt = staff.CreatedAt,
+            applicationId = (int?)staff.ApplicationId,
+            isActive = staff.User.IsActive,
+            status = staff.User.IsActive ? "active" : "inactive",
+        });
+    }
+
     // ── Admin notifications ─────────────────────────────────────────────
 
-    public async Task<IEnumerable<Notification>> GetAdminNotificationsAsync()
+    public async Task<IEnumerable<AdminNotificationDto>> GetAdminNotificationsAsync()
     {
         var admin = await _context.Users.FirstOrDefaultAsync(u => u.LoginType == "Admin");
-        if (admin == null) return Enumerable.Empty<Notification>();
+        if (admin == null) return Enumerable.Empty<AdminNotificationDto>();
 
         return await _context.Notifications
             .Where(n => n.UserId == admin.UserId)
             .Include(n => n.NotificationType)
             .OrderByDescending(n => n.CreatedAt)
+            .Select(n => new AdminNotificationDto
+            {
+                NotificationId = n.NotificationId,
+                TypeName = n.NotificationType != null ? n.NotificationType.TypeName : "Notification",
+                Description = n.NotificationType != null ? n.NotificationType.Description : null,
+                Message = n.Message,
+                ReadAt = n.ReadAt,
+                CreatedAt = n.CreatedAt
+            })
             .ToListAsync();
+    }
+
+    public async Task<bool> MarkAdminNotificationReadAsync(int notificationId)
+    {
+        var admin = await _context.Users.FirstOrDefaultAsync(u => u.LoginType == "Admin");
+        if (admin == null) return false;
+
+        var notification = await _context.Notifications
+            .FirstOrDefaultAsync(n => n.NotificationId == notificationId && n.UserId == admin.UserId);
+        if (notification == null) return false;
+
+        if (notification.ReadAt == null)
+        {
+            notification.ReadAt = DateTime.UtcNow;
+            await _context.SaveChangesAsync();
+        }
+        return true;
+    }
+
+    public async Task<int> MarkAllAdminNotificationsReadAsync()
+    {
+        var admin = await _context.Users.FirstOrDefaultAsync(u => u.LoginType == "Admin");
+        if (admin == null) return 0;
+
+        var unread = await _context.Notifications
+            .Where(n => n.UserId == admin.UserId && n.ReadAt == null)
+            .ToListAsync();
+        if (unread.Count == 0) return 0;
+
+        var now = DateTime.UtcNow;
+        foreach (var n in unread) n.ReadAt = now;
+        await _context.SaveChangesAsync();
+        return unread.Count;
     }
 
     // ── Users overview ──────────────────────────────────────────────────
@@ -418,6 +496,11 @@ public class AdminService : IAdminService
 
         customer.User.IsActive = status == "active";
         await _context.SaveChangesAsync();
+
+        await NotifyAdminAsync(
+            status == "active" ? "AccountActivated" : "AccountDeactivated",
+            $"Customer account {customer.User.Email} was {(status == "active" ? "reactivated" : "deactivated")}.",
+            "Account status updated");
 
         return new AdminCustomerStatusUpdateResult { Customer = MapAdminCustomer(customerId, customer, customer.User) };
     }
@@ -921,13 +1004,35 @@ public class AdminService : IAdminService
             await _context.SaveChangesAsync();
         }
 
-        await _context.Notifications.AddAsync(new Notification
+        var notification = new Notification
         {
             UserId = userId,
             NotificationTypeId = notifType.NotificationTypeId,
             Message = message,
             CreatedAt = DateTime.UtcNow
-        });
+        };
+        await _context.Notifications.AddAsync(notification);
         await _context.SaveChangesAsync();
+
+        var isAdmin = await _context.Users.AnyAsync(u => u.UserId == userId && u.LoginType == "Admin");
+        if (isAdmin)
+        {
+            _broadcaster?.Publish(new AdminNotificationDto
+            {
+                NotificationId = notification.NotificationId,
+                TypeName = notifType.TypeName,
+                Description = notifType.Description,
+                Message = notification.Message,
+                ReadAt = notification.ReadAt,
+                CreatedAt = notification.CreatedAt
+            });
+        }
+    }
+
+    private async Task NotifyAdminAsync(string typeName, string message, string typeDescription)
+    {
+        var admin = await _context.Users.FirstOrDefaultAsync(u => u.LoginType == "Admin");
+        if (admin == null) return;
+        await NotifyUserAsync(admin.UserId, typeName, message, typeDescription);
     }
 }

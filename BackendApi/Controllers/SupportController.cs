@@ -4,6 +4,7 @@ using Microsoft.AspNetCore.Mvc;
 using Rentify_Project_api.Data;
 using Rentify_Project_api.DTO.Incoming;
 using Rentify_Project_api.Models;
+using Rentify_Project_api.Services;
 
 namespace Rentify_Project_api.Controllers;
 
@@ -19,8 +20,13 @@ public class SupportController : ControllerBase
     private static readonly string[] ValidCategories = { "booking", "payment", "item", "safety", "other" };
 
     private readonly AppDbContext _context;
+    private readonly IAdminNotificationBroadcaster? _broadcaster;
 
-    public SupportController(AppDbContext context) => _context = context;
+    public SupportController(AppDbContext context, IAdminNotificationBroadcaster? broadcaster = null)
+    {
+        _context = context;
+        _broadcaster = broadcaster;
+    }
 
     /// <summary>POST /api/support/requests — create a new support request.</summary>
     [HttpPost("requests")]
@@ -45,6 +51,10 @@ public class SupportController : ControllerBase
         };
         _context.SupportRequests.Add(supportRequest);
         await _context.SaveChangesAsync();
+
+        await AdminNotificationHelper.NotifyAdminAsync(_context, _broadcaster, "Flagged",
+            $"New support request ({request.Category}): {request.Subject}",
+            "Support request submitted");
 
         return Ok(new
         {

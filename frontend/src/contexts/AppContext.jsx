@@ -214,6 +214,16 @@ export function AppProvider({ children }) {
     return (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches) ? 'dark' : 'light';
   });
 
+  useEffect(() => {
+    const handleUnauthorized = () => {
+      clearAuthStorage();
+      setUser(null);
+      setIsLoggedIn(false);
+    };
+    window.addEventListener('rentify:unauthorized', handleUnauthorized);
+    return () => window.removeEventListener('rentify:unauthorized', handleUnauthorized);
+  }, []);
+
   // Fetch the logged-in customer's rentals from the real backend.
   // Skipped in demo mode (rentals come from mockRentals + localStorage).
   // Re-runs whenever the user id changes (login / logout).

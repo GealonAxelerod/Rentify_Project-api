@@ -2,6 +2,7 @@ import { useEffect, useState, useCallback } from 'react'
 import './Customers.css'
 import { Users, UserCheck, UserX, Search, Eye, RefreshCw } from 'lucide-react'
 import { apiFetch } from '../../lib/api'
+import { getApiErrorMessage } from '../../lib/apiErrors'
 
 function formatDate(isoString) {
   if (!isoString) return '—'
@@ -39,21 +40,20 @@ export default function Customers() {
 
   async function toggleStatus(customer) {
     setToggling(customer.id)
+    setError('')
     const newStatus = customer.status === 'active' ? 'inactive' : 'active'
     try {
-      const csrf = await apiFetch('/api/auth/csrf')
-      const { token } = await csrf.json()
       const res = await apiFetch(`/api/admin/customers/${customer.id}/status`, {
         method: 'PATCH',
-        headers: { 'Content-Type': 'application/json', 'X-CSRF-TOKEN': token },
+        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ status: newStatus }),
       })
-      if (!res.ok) throw new Error('Update failed')
+      if (!res.ok) throw new Error(await getApiErrorMessage(res, 'Failed to update customer status'))
       const updated = await res.json()
       setCustomers(prev => prev.map(c => c.id === customer.id ? updated : c))
       setSelectedCustomer(prev => prev?.id === customer.id ? updated : prev)
     } catch (err) {
-      setError(err.message)
+      setError(err.message || 'Failed to update customer status')
     } finally {
       setToggling(null)
     }

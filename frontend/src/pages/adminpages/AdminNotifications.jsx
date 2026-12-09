@@ -8,20 +8,31 @@ import {
   AlertTriangle,
   Wallet,
   RefreshCw,
+  CheckCheck,
+  UserPlus,
+  UserX,
+  UserCheck,
+  Radio,
 } from 'lucide-react'
 import { apiFetch } from '../../lib/api'
 import { getApiErrorMessage } from '../../lib/apiErrors'
+import { subscribeAdminNotificationStream } from '../../lib/adminNotificationStream'
 import './AdminNotifications.css'
 
 // Map notification type names → icon meta
 const EVENT_META = {
-  request:          { icon: FilePlus2,     cls: 'ann-ic-blue' },
-  tracking:         { icon: PackageCheck,  cls: 'ann-ic-teal' },
-  flagged:          { icon: Flag,          cls: 'ann-ic-orange' },
-  booking:          { icon: CalendarDays,  cls: 'ann-ic-blue' },
-  overdue:          { icon: AlertTriangle, cls: 'ann-ic-red' },
-  payout:           { icon: Wallet,        cls: 'ann-ic-violet' },
-  StaffAccountCreated: { icon: FilePlus2,  cls: 'ann-ic-teal' },
+  CustomerRegistered:  { icon: UserPlus,      cls: 'ann-ic-blue' },
+  AccountDeactivated:  { icon: UserX,         cls: 'ann-ic-red' },
+  AccountActivated:    { icon: UserCheck,     cls: 'ann-ic-teal' },
+  StaffApplication:    { icon: FilePlus2,     cls: 'ann-ic-blue' },
+  StaffApproved:       { icon: UserCheck,     cls: 'ann-ic-teal' },
+  StaffAccountCreated: { icon: FilePlus2,     cls: 'ann-ic-teal' },
+  request:             { icon: FilePlus2,     cls: 'ann-ic-blue' },
+  tracking:            { icon: PackageCheck,  cls: 'ann-ic-teal' },
+  flagged:             { icon: Flag,          cls: 'ann-ic-orange' },
+  booking:             { icon: CalendarDays,  cls: 'ann-ic-blue' },
+  overdue:             { icon: AlertTriangle, cls: 'ann-ic-red' },
+  payout:              { icon: Wallet,        cls: 'ann-ic-violet' },
 }
 
 const DEFAULT_META = { icon: Inbox, cls: 'ann-ic-blue' }
@@ -53,9 +64,11 @@ export default function AdminNotifications() {
   const [error, setError] = useState('')
   const [activeTab, setActiveTab] = useState('all')
   const [currentPage, setCurrentPage] = useState(1)
+  const [streamStatus, setStreamStatus] = useState('connecting')
+  const [markingAll, setMarkingAll] = useState(false)
 
-  const loadNotifications = useCallback(async () => {
-    setLoading(true)
+  const loadNotifications = useCallback(async ({ silent = false } = {}) => {
+    if (!silent) setLoading(true)
     setError('')
     try {
       const res = await apiFetch('/api/admin/notifications')
@@ -63,23 +76,71 @@ export default function AdminNotifications() {
       const rows = await res.json()
       setNotifications(Array.isArray(rows) ? rows : [])
     } catch (err) {
-      setError(err.message || 'Could not load notifications')
+      if (!silent) setError(err.message || 'Could not load notifications')
     } finally {
-      setLoading(false)
+      if (!silent) setLoading(false)
     }
   }, [])
 
-  useEffect(() => { loadNotifications() }, [loadNotifications])
+  useEffect(() => {
+    loadNotifications()
 
-  // Map backend Notification → display shape
-  const mapped = useMemo(() => notifications.map(n => ({
-    id: n.notificationId,
-    event: n.notificationType?.typeName ?? 'Notification',
-    detail: n.message,
-    received: formatTimestamp(n.createdAt),
-    state: n.readAt ? 'read' : 'unread',
-    typeName: n.notificationType?.typeName ?? '',
-  })), [notifications])
+    const unsubscribe = subscribeAdminNotificationStream({
+      onStatusChange: setStreamStatus,
+      onNotification: (incoming) => {
+        if (!incoming || !incoming.notificationId) return
+        setNotifications(prev => {
+          if (prev.some(n => n.notificationId === incoming.notificationId)) return prev
+          return [incoming, ...prev]
+        })
+      },
+    })
+
+    // Fallback poll every 30s in case SSE was temporarily interrupted
+    const poll = setInterval(() => loadNotifications({ silent: true }), 30000)
+
+    return () => {
+      unsubscribe()
+      clearInterval(poll)
+    }
+  }, [loadNotifications])
+
+  async function markRead(notificationId) {
+    setNotifications(prev => prev.map(n =>
+      n.notificationId === notificationId && !n.readAt
+        ? { ...n, readAt: new Date().toISOString() }
+        : n
+    ))
+    try {
+      await apiFetch(`/api/admin/notifications/${notificationId}/read`, { method: 'PUT' })
+    } catch {
+      // optimistic UI already updated; next sync will reconcile
+    }
+  }
+
+  async function markAllRead() {
+    setMarkingAll(true)
+    const now = new Date().toISOString()
+    setNotifications(prev => prev.map(n => n.readAt ? n : { ...n, readAt: now }))
+    try {
+      await apiFetch('/api/admin/notifications/read-all', { method: 'PUT' })
+    } finally {
+      setMarkingAll(false)
+    }
+  }
+
+  // Map backend Notification / AdminNotificationDto → display shape
+  const mapped = useMemo(() => notifications.map(n => {
+    const typeName = n.typeName ?? n.notificationType?.typeName ?? 'Notification'
+    return {
+      id: n.notificationId,
+      event: typeName,
+      detail: n.message,
+      received: formatTimestamp(n.createdAt),
+      state: n.readAt ? 'read' : 'unread',
+      typeName,
+    }
+  }), [notifications])
 
   const counts = useMemo(() => ({
     all:    mapped.length,
@@ -108,18 +169,37 @@ export default function AdminNotifications() {
             Rental events, operational reminders and your admin alert preferences.
           </p>
         </div>
-        <button
-          className="ann-refresh-btn"
-          onClick={loadNotifications}
-          title="Refresh notifications"
-          style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--muted)' }}
-        >
-          <RefreshCw size={18} />
-        </button>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+          <span
+            style={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: 6,
+              fontSize: 12,
+              fontWeight: 600,
+              color: streamStatus === 'live' ? '#10B981' : 'var(--ink-3)',
+              padding: '4px 10px',
+              borderRadius: 999,
+              border: '1px solid var(--border)',
+              background: 'var(--surface-1)',
+            }}
+          >
+            <Radio size={13} />
+            {streamStatus === 'live' ? 'Live' : streamStatus === 'reconnecting' ? 'Reconnecting…' : 'Syncing'}
+          </span>
+          <button
+            className="ann-refresh-btn"
+            onClick={() => loadNotifications()}
+            title="Refresh notifications"
+            style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--muted)' }}
+          >
+            <RefreshCw size={18} />
+          </button>
+        </div>
       </div>
 
       {/* ── Inbox card ── */}
-      <div className="ann-inbox-card">
+      <div className="ann-inbox-card" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
         <div className="ann-inbox-left">
           <div className="ann-inbox-icon">
             <Inbox size={20} />
@@ -131,6 +211,18 @@ export default function AdminNotifications() {
             </p>
           </div>
         </div>
+        {counts.unread > 0 && (
+          <button
+            type="button"
+            className="ann-page-btn"
+            onClick={markAllRead}
+            disabled={markingAll}
+            style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}
+          >
+            <CheckCheck size={14} />
+            {markingAll ? 'Marking…' : 'Mark all as read'}
+          </button>
+        )}
       </div>
 
       {/* ── Main card ── */}
@@ -139,7 +231,7 @@ export default function AdminNotifications() {
           <div>
             <h2 className="ann-card-title">Admin alerts</h2>
             <p className="ann-card-subtitle">
-              Rental, review and payout events routed to their destination pages.
+              Real-time system, account, rental, and support events.
             </p>
           </div>
         </div>
@@ -195,7 +287,13 @@ export default function AdminNotifications() {
                   const meta = resolveIcon(n.typeName)
                   const Icon = meta.icon
                   return (
-                    <tr key={n.id} className="ann-row">
+                    <tr
+                      key={n.id}
+                      className="ann-row"
+                      onClick={() => n.state === 'unread' && markRead(n.id)}
+                      style={{ cursor: n.state === 'unread' ? 'pointer' : 'default' }}
+                      title={n.state === 'unread' ? 'Click to mark as read' : undefined}
+                    >
                       <td>
                         <div className="ann-event-cell">
                           <span className={`ann-event-icon ${meta.cls}`}>

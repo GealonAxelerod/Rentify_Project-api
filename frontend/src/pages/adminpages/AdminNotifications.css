@@ -110,10 +110,11 @@
 /* ── Tabs ── */
 .ann-tabs-bar {
   display: flex;
+  flex-wrap: wrap;
   gap: 4px;
   padding: 14px 24px 0;
   border-bottom: 1.5px solid var(--border-light);
-  overflow-x: auto;
+  overflow: visible;
 }
 
 .ann-tab {

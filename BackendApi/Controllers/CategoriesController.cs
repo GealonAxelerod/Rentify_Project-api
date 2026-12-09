@@ -26,7 +26,8 @@ public class CategoriesController : ControllerBase
                 c.CategoryId,
                 c.CategoryName,
                 c.Description,
-                c.UserId
+                c.UserId,
+                ItemCount = _context.Listings.Count(l => l.CategoryId == c.CategoryId && l.Status != "rejected")
             })
             .ToListAsync();
         return Ok(categories);
@@ -51,7 +52,7 @@ public class CategoriesController : ControllerBase
     }
 
     /// <summary>Create a category.</summary>
-    [Authorize("AdminOnly")]
+    [Authorize("AdminOrStaff")]
     [HttpPost]
     public async Task<IActionResult> Create([FromBody] CreateCategoryRequest request)
     {
@@ -67,7 +68,7 @@ public class CategoriesController : ControllerBase
     }
 
     /// <summary>Update a category.</summary>
-    [Authorize("AdminOnly")]
+    [Authorize("AdminOrStaff")]
     [HttpPut("{id}")]
     public async Task<IActionResult> Update(int id, [FromBody] Category category)
     {
@@ -75,6 +76,26 @@ public class CategoriesController : ControllerBase
         if (existing == null) return NotFound();
         existing.CategoryName = category.CategoryName;
         existing.Description = category.Description;
+        await _context.SaveChangesAsync();
+        return NoContent();
+    }
+
+    /// <summary>Delete a category.</summary>
+    [Authorize("AdminOrStaff")]
+    [HttpDelete("{id}")]
+    public async Task<IActionResult> Delete(int id)
+    {
+        var existing = await _context.Categories.FindAsync(id);
+        if (existing == null) return NotFound();
+
+        // Detach any listings referencing this category so FK constraints don't fail
+        var linkedListings = await _context.Listings.Where(l => l.CategoryId == id).ToListAsync();
+        foreach (var listing in linkedListings)
+        {
+            listing.CategoryId = null;
+        }
+
+        _context.Categories.Remove(existing);
         await _context.SaveChangesAsync();
         return NoContent();
     }

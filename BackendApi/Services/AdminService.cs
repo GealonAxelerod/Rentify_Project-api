@@ -559,10 +559,12 @@ public class AdminService : IAdminService
             || l.Status?.Equals("rejected", StringComparison.OrdinalIgnoreCase) == true;
         var active = !rejected
             && (decision == "approved"
-                || l.Status?.Equals("approved", StringComparison.OrdinalIgnoreCase) == true);
+                || l.Status?.Equals("approved", StringComparison.OrdinalIgnoreCase) == true
+                || l.Status?.Equals("active", StringComparison.OrdinalIgnoreCase) == true);
 
         var isActive = !rejected;
         var isFeatured = active;
+        var status = rejected ? "rejected" : active ? "active" : "pending";
 
         var images = l.Images?
             .OrderBy(i => i.UploadedAt)
@@ -578,6 +580,7 @@ public class AdminService : IAdminService
             PricePeriod = $"₱{l.DailyRate.ToString("0.##")}/day",
             IsActive = isActive,
             IsFeatured = isFeatured,
+            Status = status,
             Images = images,
             ImageUrl = images?.FirstOrDefault()?.ImageUrl
         };

@@ -1,7 +1,7 @@
 import { useState, useEffect, useCallback } from 'react'
 import { apiFetch } from '../../lib/api'
 import { getApiErrorMessage } from '../../lib/apiErrors'
-import { RefreshCw, X } from 'lucide-react'
+import { RefreshCw, X, User, Package, Calendar, CreditCard, Hash } from 'lucide-react'
 
 function formatDate(dateStr) {
   if (!dateStr) return ''
@@ -127,19 +127,144 @@ export default function StaffBookings() {
       </div>
 
       {selectedBooking && (
-        <div className="modal-backdrop" role="dialog" aria-modal="true" aria-label="Booking details" onClick={() => setSelectedBooking(null)}>
-          <div className="table-card" style={{ padding: 24, maxWidth: 440, width: '90%', margin: '10vh auto' }} onClick={e => e.stopPropagation()}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 14 }}>
-              <h2 style={{ fontSize: 18, fontWeight: 700 }}>Booking BK{String(selectedBooking.id).padStart(3, '0')}</h2>
-              <button type="button" className="textbtn" onClick={() => setSelectedBooking(null)} aria-label="Close booking details"><X size={18} /></button>
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Booking details"
+          onClick={() => setSelectedBooking(null)}
+          style={{
+            position: 'fixed',
+            inset: 0,
+            background: 'rgba(2, 6, 23, 0.74)',
+            backdropFilter: 'blur(8px)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            padding: 20,
+            zIndex: 1000,
+          }}
+        >
+          <div
+            onClick={e => e.stopPropagation()}
+            style={{
+              width: '100%',
+              maxWidth: 500,
+              background: 'var(--surface)',
+              border: '1.5px solid rgba(59, 130, 246, 0.45)',
+              borderRadius: 20,
+              overflow: 'hidden',
+              boxShadow: '0 24px 64px rgba(0, 0, 0, 0.55), 0 0 40px rgba(59, 130, 246, 0.22)',
+              color: 'var(--ink-1)',
+            }}
+          >
+            {/* Radiant header */}
+            <div
+              style={{
+                display: 'flex',
+                justifyContent: 'space-between',
+                alignItems: 'center',
+                padding: '20px 24px',
+                background: 'linear-gradient(135deg, rgba(37, 99, 235, 0.22), rgba(99, 102, 241, 0.14))',
+                borderBottom: '1px solid rgba(59, 130, 246, 0.25)',
+              }}
+            >
+              <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+                <h2 style={{ fontSize: 19, fontWeight: 700, margin: 0, letterSpacing: '-0.01em' }}>
+                  Booking BK{String(selectedBooking.id).padStart(3, '0')}
+                </h2>
+                <span className={`status ${statusClass(selectedBooking.status)}`}>
+                  {statusLabel(selectedBooking.status)}
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setSelectedBooking(null)}
+                aria-label="Close booking details"
+                style={{
+                  width: 34,
+                  height: 34,
+                  borderRadius: 10,
+                  border: '1px solid var(--border)',
+                  background: 'var(--surface)',
+                  color: 'var(--ink-2)',
+                  display: 'grid',
+                  placeItems: 'center',
+                  cursor: 'pointer',
+                }}
+              >
+                <X size={17} />
+              </button>
             </div>
-            <div style={{ display: 'grid', gap: 8, fontSize: 13 }}>
-              <p><strong>Renter:</strong> {selectedBooking.renterName} ({selectedBooking.renterEmail || 'N/A'})</p>
-              <p><strong>Item:</strong> {selectedBooking.itemTitle}</p>
-              <p><strong>Dates:</strong> {formatDate(selectedBooking.startDate)} – {formatDate(selectedBooking.endDate)}</p>
-              <p><strong>Status:</strong> {statusLabel(selectedBooking.status)}</p>
-              <p><strong>Payment:</strong> {selectedBooking.paymentMethod?.toUpperCase() || 'N/A'} · ₱{Number(selectedBooking.total || 0).toFixed(2)}</p>
-              {selectedBooking.trackingNumber && <p><strong>Tracking Ref:</strong> {selectedBooking.trackingNumber}</p>}
+
+            {/* Detail rows */}
+            <div style={{ padding: '22px 24px', display: 'grid', gap: 14 }}>
+              <div style={{ display: 'flex', alignItems: 'flex-start', gap: 12, padding: '12px 14px', borderRadius: 12, background: 'var(--surface-2)', border: '1px solid var(--border-light)' }}>
+                <User size={17} style={{ color: '#60A5FA', marginTop: 2, flexShrink: 0 }} />
+                <div>
+                  <div style={{ fontSize: 11, fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.05em', color: 'var(--ink-3)', marginBottom: 2 }}>Renter</div>
+                  <div style={{ fontSize: 14, fontWeight: 600 }}>{selectedBooking.renterName}</div>
+                  <div style={{ fontSize: 12.5, color: 'var(--ink-3)' }}>{selectedBooking.renterEmail || 'N/A'}</div>
+                </div>
+              </div>
+
+              <div style={{ display: 'flex', alignItems: 'flex-start', gap: 12, padding: '12px 14px', borderRadius: 12, background: 'var(--surface-2)', border: '1px solid var(--border-light)' }}>
+                <Package size={17} style={{ color: '#60A5FA', marginTop: 2, flexShrink: 0 }} />
+                <div>
+                  <div style={{ fontSize: 11, fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.05em', color: 'var(--ink-3)', marginBottom: 2 }}>Item</div>
+                  <div style={{ fontSize: 14, fontWeight: 600 }}>{selectedBooking.itemTitle}</div>
+                </div>
+              </div>
+
+              <div style={{ display: 'flex', alignItems: 'flex-start', gap: 12, padding: '12px 14px', borderRadius: 12, background: 'var(--surface-2)', border: '1px solid var(--border-light)' }}>
+                <Calendar size={17} style={{ color: '#60A5FA', marginTop: 2, flexShrink: 0 }} />
+                <div>
+                  <div style={{ fontSize: 11, fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.05em', color: 'var(--ink-3)', marginBottom: 2 }}>Rental Dates</div>
+                  <div style={{ fontSize: 14, fontWeight: 600 }}>
+                    {formatDate(selectedBooking.startDate)} – {formatDate(selectedBooking.endDate)}
+                  </div>
+                </div>
+              </div>
+
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '14px 16px', borderRadius: 12, background: 'linear-gradient(135deg, rgba(16, 185, 129, 0.12), rgba(59, 130, 246, 0.1))', border: '1px solid rgba(16, 185, 129, 0.3)' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                  <CreditCard size={17} style={{ color: '#34D399' }} />
+                  <div>
+                    <div style={{ fontSize: 11, fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.05em', color: 'var(--ink-3)' }}>Payment</div>
+                    <div style={{ fontSize: 13.5, fontWeight: 600 }}>{selectedBooking.paymentMethod?.toUpperCase() || 'N/A'}</div>
+                  </div>
+                </div>
+                <div style={{ fontSize: 18, fontWeight: 700, color: '#34D399' }}>
+                  ₱{Number(selectedBooking.total || 0).toFixed(2)}
+                </div>
+              </div>
+
+              {selectedBooking.trackingNumber && (
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '10px 14px', borderRadius: 10, background: 'var(--surface-2)', border: '1px solid var(--border-light)', fontSize: 13 }}>
+                  <span style={{ display: 'flex', alignItems: 'center', gap: 6, color: 'var(--ink-3)' }}>
+                    <Hash size={14} /> Tracking Ref
+                  </span>
+                  <strong style={{ color: '#38BDF8', letterSpacing: '0.03em' }}>{selectedBooking.trackingNumber}</strong>
+                </div>
+              )}
+
+              <button
+                type="button"
+                onClick={() => setSelectedBooking(null)}
+                style={{
+                  marginTop: 4,
+                  width: '100%',
+                  padding: '11px 16px',
+                  borderRadius: 10,
+                  border: 'none',
+                  background: 'var(--accent)',
+                  color: '#fff',
+                  fontSize: 14,
+                  fontWeight: 600,
+                  cursor: 'pointer',
+                }}
+              >
+                Close Details
+              </button>
             </div>
           </div>
         </div>

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import './CategoriesSearch.css'
 import {
   Tag,
@@ -8,91 +8,187 @@ import {
   Trash2,
   Package,
 } from 'lucide-react'
+import { apiFetch, isDemoMode } from '../../lib/api'
+import { getApiErrorMessage } from '../../lib/apiErrors'
+import { useApp } from '../../contexts/AppContext'
+
+function broadcastCategoriesSync() {
+  if (typeof BroadcastChannel !== 'undefined') {
+    const ch = new BroadcastChannel('rentify_categories_sync')
+    ch.postMessage({ updatedAt: Date.now() })
+    ch.close()
+  }
+}
 
 export default function CategoriesSearch() {
+  const { refreshCategories } = useApp()
   const [searchTerm, setSearchTerm] = useState('')
   const [showAddForm, setShowAddForm] = useState(false)
-const [newCategory, setNewCategory] = useState({
-  name: '',
-  description: '',
-  items: 0,
-})
-const [showEditForm, setShowEditForm] = useState(false)
-const [editingCategory, setEditingCategory] = useState(null)
-  const [categories, setCategories] = useState(() => {
-  const savedCategories = localStorage.getItem('rentify_categories')
-
-  return savedCategories
-    ? JSON.parse(savedCategories)
-    : [
-        { id: 1, name: 'Photography', description: 'Cameras and photography equipment', items: 12 },
-        { id: 2, name: 'Electronics', description: 'Electronic devices and gadgets', items: 18 },
-        { id: 3, name: 'Tools', description: 'Power tools and equipment', items: 9 },
-        { id: 4, name: 'Events', description: 'Event supplies and equipment', items: 7 },
-        { id: 5, name: 'Outdoor', description: 'Camping and outdoor equipment', items: 14 },
-        { id: 6, name: 'Household', description: 'Home and household items', items: 11 },
-      ]
-})
-useEffect(() => {
-  localStorage.setItem('rentify_categories', JSON.stringify(categories))
-}, [categories])
-
-  const filteredCategories = categories.filter((category) =>
-    category.name.toLowerCase().includes(searchTerm.toLowerCase())
-  )
-  const handleAddCategory = (e) => {
-  e.preventDefault()
-
-  if (!newCategory.name.trim()) return
-
-  const category = {
-    id: Date.now(),
-    name: newCategory.name.trim(),
-    description: newCategory.description.trim(),
-    items: 0,
-  }
-
-  setCategories((prev) => [...prev, category])
-
-  setNewCategory({
+  const [newCategory, setNewCategory] = useState({
     name: '',
     description: '',
     items: 0,
   })
+  const [showEditForm, setShowEditForm] = useState(false)
+  const [editingCategory, setEditingCategory] = useState(null)
+  const [categories, setCategories] = useState([])
+  const [loading, setLoading] = useState(true)
+  const [saving, setSaving] = useState(false)
+  const [error, setError] = useState('')
 
-  setShowAddForm(false)
-}
-const handleEditCategory = (e) => {
-  e.preventDefault()
+  const loadCategories = useCallback(async () => {
+    setLoading(true)
+    setError('')
+    try {
+      const res = await apiFetch('/api/categories')
+      if (!res.ok) throw new Error(await getApiErrorMessage(res, 'Failed to load categories'))
+      const rows = await res.json()
+      const mapped = (Array.isArray(rows) ? rows : []).map(c => ({
+        id: c.categoryId ?? c.id,
+        name: c.categoryName ?? c.name ?? '',
+        description: c.description ?? '',
+        items: Number(c.itemCount ?? c.items ?? 0),
+      }))
+      setCategories(mapped)
+    } catch (err) {
+      if (isDemoMode) {
+        const saved = localStorage.getItem('rentify_categories')
+        setCategories(saved ? JSON.parse(saved) : [
+          { id: 1, name: 'Photography', description: 'Cameras and photography equipment', items: 12 },
+          { id: 2, name: 'Electronics', description: 'Electronic devices and gadgets', items: 18 },
+          { id: 3, name: 'Tools', description: 'Power tools and equipment', items: 9 },
+          { id: 4, name: 'Events', description: 'Event supplies and equipment', items: 7 },
+          { id: 5, name: 'Outdoor', description: 'Camping and outdoor equipment', items: 14 },
+          { id: 6, name: 'Household', description: 'Home and household items', items: 11 },
+        ])
+      } else {
+        setError(err.message || 'Failed to load categories')
+      }
+    } finally {
+      setLoading(false)
+    }
+  }, [])
 
-  if (!editingCategory.name.trim()) return
+  useEffect(() => {
+    loadCategories()
+  }, [loadCategories])
 
-  setCategories((prev) =>
-    prev.map((category) =>
-      category.id === editingCategory.id
-        ? {
-            ...category,
-            name: editingCategory.name.trim(),
-            description: editingCategory.description.trim(),
-          }
-        : category
+  const syncCustomerCategories = () => {
+    if (refreshCategories) refreshCategories()
+    broadcastCategoriesSync()
+  }
+
+  const filteredCategories = categories.filter((category) =>
+    category.name.toLowerCase().includes(searchTerm.toLowerCase())
+  )
+
+  const handleAddCategory = async (e) => {
+    e.preventDefault()
+    if (!newCategory.name.trim()) return
+
+    setSaving(true)
+    setError('')
+    try {
+      if (isDemoMode) {
+        const category = {
+          id: Date.now(),
+          name: newCategory.name.trim(),
+          description: newCategory.description.trim(),
+          items: 0,
+        }
+        setCategories((prev) => {
+          const next = [...prev, category]
+          localStorage.setItem('rentify_categories', JSON.stringify(next))
+          return next
+        })
+      } else {
+        const res = await apiFetch('/api/categories', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            categoryName: newCategory.name.trim(),
+            description: newCategory.description.trim() || null,
+          }),
+        })
+        if (!res.ok) throw new Error(await getApiErrorMessage(res, 'Failed to add category'))
+        await loadCategories()
+      }
+
+      syncCustomerCategories()
+      setNewCategory({ name: '', description: '', items: 0 })
+      setShowAddForm(false)
+    } catch (err) {
+      setError(err.message || 'Failed to add category')
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  const handleEditCategory = async (e) => {
+    e.preventDefault()
+    if (!editingCategory?.name.trim()) return
+
+    setSaving(true)
+    setError('')
+    try {
+      if (isDemoMode) {
+        setCategories((prev) => {
+          const next = prev.map((category) =>
+            category.id === editingCategory.id
+              ? { ...category, name: editingCategory.name.trim(), description: editingCategory.description.trim() }
+              : category
+          )
+          localStorage.setItem('rentify_categories', JSON.stringify(next))
+          return next
+        })
+      } else {
+        const res = await apiFetch(`/api/categories/${editingCategory.id}`, {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            categoryId: editingCategory.id,
+            categoryName: editingCategory.name.trim(),
+            description: editingCategory.description.trim() || null,
+          }),
+        })
+        if (!res.ok) throw new Error(await getApiErrorMessage(res, 'Failed to update category'))
+        await loadCategories()
+      }
+
+      syncCustomerCategories()
+      setEditingCategory(null)
+      setShowEditForm(false)
+    } catch (err) {
+      setError(err.message || 'Failed to update category')
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  const handleDeleteCategory = async (id) => {
+    const confirmDelete = window.confirm(
+      'Are you sure you want to delete this category?'
     )
-  )
+    if (!confirmDelete) return
 
-  setEditingCategory(null)
-  setShowEditForm(false)
-}
-const handleDeleteCategory = (id) => {
-  const confirmDelete = window.confirm(
-    'Are you sure you want to delete this category?'
-  )
-
-  if (!confirmDelete) return
-
-  setCategories((prev) =>
-    prev.filter((category) => category.id !== id)
-  )
-}
+    setError('')
+    try {
+      if (isDemoMode) {
+        setCategories((prev) => {
+          const next = prev.filter((category) => category.id !== id)
+          localStorage.setItem('rentify_categories', JSON.stringify(next))
+          return next
+        })
+      } else {
+        const res = await apiFetch(`/api/categories/${id}`, { method: 'DELETE' })
+        if (!res.ok) throw new Error(await getApiErrorMessage(res, 'Failed to delete category'))
+        await loadCategories()
+      }
+      syncCustomerCategories()
+    } catch (err) {
+      setError(err.message || 'Failed to delete category')
+    }
+  }
   return (
     <div className="cs-page">
       <div className="cs-header">
@@ -109,6 +205,12 @@ const handleDeleteCategory = (id) => {
   Add Category
 </button>
       </div>
+
+      {error && (
+        <div className="auth-error" role="alert" style={{ marginBottom: 16 }}>
+          {error}
+        </div>
+      )}
 
       <div className="cs-summary">
         <div className="cs-summary-card">
@@ -171,8 +273,8 @@ const handleDeleteCategory = (id) => {
             Cancel
           </button>
 
-          <button type="submit" className="cs-add-btn">
-            Add Category
+          <button type="submit" className="cs-add-btn" disabled={saving}>
+            {saving ? 'Adding…' : 'Add Category'}
           </button>
         </div>
       </form>
@@ -225,8 +327,8 @@ const handleDeleteCategory = (id) => {
             Cancel
           </button>
 
-          <button type="submit" className="cs-add-btn">
-            Save Changes
+          <button type="submit" className="cs-add-btn" disabled={saving}>
+            {saving ? 'Saving…' : 'Save Changes'}
           </button>
         </div>
       </form>
@@ -252,7 +354,9 @@ const handleDeleteCategory = (id) => {
         </div>
 
         <div className="cs-grid">
-          {filteredCategories.length > 0 ? (
+          {loading ? (
+            <div className="cs-empty">Loading categories…</div>
+          ) : filteredCategories.length > 0 ? (
             filteredCategories.map((category) => (
               <div className="cs-category-card" key={category.id}>
                 <div className="cs-category-top">

@@ -26,6 +26,9 @@ public class AdminItemDto
     /// <summary>True when the latest approval decision is "approved"; drives the "Active" row state.</summary>
     public bool IsFeatured { get; set; }
 
+    /// <summary>Explicit listing status ("pending", "active", or "rejected").</summary>
+    public string Status { get; set; } = "pending";
+
     /// <summary>Display features; echoed back on create (persistence deferred — no features column yet).</summary>
     public List<string>? Features { get; set; }
 

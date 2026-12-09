@@ -252,15 +252,13 @@ export function AppProvider({ children }) {
       .catch(() => { /* silent */ });
   }, [user?.id]);
 
-  useEffect(() => {
+  const refreshItems = useCallback(() => {
     apiFetch('/api/listings')
       .then(async response => {
         if (!response.ok) {
           throw new Error(await getApiErrorMessage(response, 'Unable to load listings.'));
         }
         const rows = await response.json();
-        // Backend rows are raw entities; normalize to the storefront shape and
-        // drop anything that isn't a usable object.
         return (Array.isArray(rows) ? rows : []).map(normalizeListing).filter(Boolean);
       })
       .then(setItems)
@@ -274,12 +272,10 @@ export function AppProvider({ children }) {
       });
   }, []);
 
-  useEffect(() => {
+  const refreshCategories = useCallback(() => {
     apiFetch('/api/categories')
       .then(async response => {
         if (!response.ok) {
-          // No categories yet (or backend unreachable) — keep the built-in
-          // keys rather than showing an empty filter strip.
           throw new Error(await getApiErrorMessage(response, 'Unable to load categories.'));
         }
         const rows = await response.json();
@@ -289,22 +285,45 @@ export function AppProvider({ children }) {
             if (!name) return null;
             const key = name.toLowerCase();
             const label = name.charAt(0).toUpperCase() + name.slice(1);
-            // 'home' is a reserved built-in label ("Household"); skip it when
-            // a real category would just rename the built-in chip.
             return { id: key, label };
           })
           .filter(Boolean);
-        if (list.length === 0) return;
-        // Merge: 'All' first, then real categories, then any built-in keys the
-        // backend does not have yet (so pre-existing filters keep working).
-        const realIds = new Set(list.map(entry => entry.id));
-        const builtIns = builtInCategories.filter(entry => entry.id !== 'all' && !realIds.has(entry.id));
-        setCategories([{ id: 'all', label: 'All' }, ...list, ...builtIns]);
+        setCategories([{ id: 'all', label: 'All' }, ...list]);
       })
       .catch(error => {
-        if (!isDemoMode) console.error('Unable to load categories from the API.', error);
+        if (isDemoMode) {
+          setCategories(builtInCategories);
+          return;
+        }
+        console.error('Unable to load categories from the API.', error);
       });
   }, []);
+
+  useEffect(() => {
+    refreshItems();
+    refreshCategories();
+
+    const handleFocus = () => {
+      refreshItems();
+      refreshCategories();
+    };
+    window.addEventListener('focus', handleFocus);
+
+    let catChannel = null;
+    let listChannel = null;
+    if (typeof BroadcastChannel !== 'undefined') {
+      catChannel = new BroadcastChannel('rentify_categories_sync');
+      catChannel.onmessage = () => refreshCategories();
+      listChannel = new BroadcastChannel('rentify_listings_sync');
+      listChannel.onmessage = () => refreshItems();
+    }
+
+    return () => {
+      window.removeEventListener('focus', handleFocus);
+      if (catChannel) catChannel.close();
+      if (listChannel) listChannel.close();
+    };
+  }, [refreshItems, refreshCategories]);
 
   useEffect(() => {
     document.documentElement.setAttribute('data-theme', theme);
@@ -548,7 +567,9 @@ export function AppProvider({ children }) {
     user, setUser, updateUser,
     login, loginOwner, register, registerOwner, logout,
     items,
+    refreshItems,
     categories,
+    refreshCategories,
     unreadMessageCount,
     messageError: null,
     refreshUnreadMessageCount,
@@ -559,7 +580,7 @@ export function AppProvider({ children }) {
     cart, addToCart, removeFromCart, isInCart,
     theme, setTheme, toggleTheme,
   }), [
-    isLoggedIn, user, items, categories, unreadMessageCount, favorites, rentals,
+    isLoggedIn, user, items, refreshItems, categories, refreshCategories, unreadMessageCount, favorites, rentals,
     notifications, cart, theme,
     updateUser, login, loginOwner, register, registerOwner, logout,
     refreshUnreadMessageCount, toggleFavorite, isFavorited,

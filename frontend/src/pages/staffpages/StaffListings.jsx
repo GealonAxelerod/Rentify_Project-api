@@ -1,8 +1,24 @@
 import { useState, useEffect, useCallback } from 'react'
 import { apiFetch } from '../../lib/api'
 import { getApiErrorMessage } from '../../lib/apiErrors'
+import { useApp } from '../../contexts/AppContext'
 import { RefreshCw, CheckCircle2, XCircle, Eye, Plus } from 'lucide-react'
 import '../../pages/customerpages/Rentals.css'
+
+function broadcastListingsSync() {
+  if (typeof BroadcastChannel !== 'undefined') {
+    const ch = new BroadcastChannel('rentify_listings_sync')
+    ch.postMessage({ updatedAt: Date.now() })
+    ch.close()
+  }
+}
+
+function deriveStatus(item) {
+  if (item?.status) return String(item.status).toLowerCase()
+  if (item?.isActive === false) return 'rejected'
+  if (item?.isFeatured) return 'active'
+  return 'pending'
+}
 
 function statusClass(status) {
   const s = (status || '').toLowerCase()
@@ -20,6 +36,7 @@ function statusLabel(status) {
 }
 
 export default function StaffListings() {
+  const { refreshItems } = useApp()
   const [rows, setRows]           = useState([])
   const [loading, setLoading]     = useState(true)
   const [error, setError]         = useState('')
@@ -42,7 +59,7 @@ export default function StaffListings() {
       if (!res.ok) throw new Error(await getApiErrorMessage(res, 'Failed to load listings'))
       const items = await res.json()
       if (!Array.isArray(items)) throw new Error('Unexpected response format')
-      setRows(items)
+      setRows(items.map(item => ({ ...item, status: deriveStatus(item) })))
     } catch (err) {
       setError(err.message || 'Failed to load listings')
       setRows([])
@@ -74,10 +91,13 @@ export default function StaffListings() {
         body: JSON.stringify({ decision }),
       })
       if (!res.ok) throw new Error(await getApiErrorMessage(res, 'Failed to update listing'))
-      // Optimistically update local state
+      // Optimistically update local state and sync storefront
       const newStatus = decision === 'approved' ? 'active' : 'rejected'
-      setRows(prev => prev.map(r => r.id === listingId ? { ...r, status: newStatus } : r))
-      setSelected(prev => prev ? { ...prev, status: newStatus } : null)
+      const isApproved = decision === 'approved'
+      setRows(prev => prev.map(r => r.id === listingId ? { ...r, status: newStatus, isActive: isApproved, isFeatured: isApproved } : r))
+      setSelected(prev => prev ? { ...prev, status: newStatus, isActive: isApproved, isFeatured: isApproved } : null)
+      if (refreshItems) refreshItems()
+      broadcastListingsSync()
     } catch (err) {
       setUpdateError(err.message || 'Failed to update listing')
     } finally {
@@ -133,10 +153,14 @@ export default function StaffListings() {
         owner: created.owner,
         price: created.price,
         pricePeriod: created.pricePeriod,
-        status: created.isFeatured ? 'active' : 'pending',
+        isActive: created.isActive ?? true,
+        isFeatured: created.isFeatured ?? false,
+        status: deriveStatus(created),
         imageUrl: firstImageUrl,
       }
       setRows(prev => [newRow, ...prev])
+      if (refreshItems) refreshItems()
+      broadcastListingsSync()
       setShowAddModal(false)
       setAddForm({ title: '', owner: '', price: '', pricePeriod: '/day', isFeatured: false, isActive: true, features: ['', '', '', ''] })
       setAddImages([])
@@ -305,23 +329,23 @@ export default function StaffListings() {
             {updateError && <p style={{ color: '#DC2626', fontSize: 13, marginTop: 8 }}>{updateError}</p>}
 
             <div className="rentals-review-actions">
-              {statusLabel(selected.status) === 'Pending' && (
-                <>
-                  <button
-                    className="rentals-approve-btn"
-                    disabled={updating}
-                    onClick={() => handleApproval(selected.id, 'approved')}
-                  >
-                    <CheckCircle2 size={14} /> {updating ? 'Updating…' : 'Approve'}
-                  </button>
-                  <button
-                    className="rentals-reject-btn"
-                    disabled={updating}
-                    onClick={() => handleApproval(selected.id, 'rejected')}
-                  >
-                    <XCircle size={14} /> {updating ? 'Updating…' : 'Reject'}
-                  </button>
-                </>
+              {statusLabel(selected.status) !== 'Active' && (
+                <button
+                  className="rentals-approve-btn"
+                  disabled={updating}
+                  onClick={() => handleApproval(selected.id, 'approved')}
+                >
+                  <CheckCircle2 size={14} /> {updating ? 'Updating…' : 'Approve'}
+                </button>
+              )}
+              {statusLabel(selected.status) !== 'Rejected' && (
+                <button
+                  className="rentals-reject-btn"
+                  disabled={updating}
+                  onClick={() => handleApproval(selected.id, 'rejected')}
+                >
+                  <XCircle size={14} /> {updating ? 'Updating…' : 'Reject'}
+                </button>
               )}
               <button className="rentals-close-btn" onClick={() => { setSelected(null); setUpdateError('') }}>
                 Close

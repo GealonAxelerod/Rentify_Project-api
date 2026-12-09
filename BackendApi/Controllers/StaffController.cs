@@ -65,6 +65,7 @@ public class StaffController : ControllerBase
     }
 
     /// <summary>Assign staff to a listing.</summary>
+    [Authorize("AdminOnly")]
     [HttpPost("assignments")]
     public async Task<IActionResult> Assign([FromBody] CreateStaffAssignmentRequest request)
     {
@@ -178,14 +179,37 @@ public class StaffController : ControllerBase
         if (rental == null) return NotFound();
 
         var oldStatus = rental.Status;
+        var changedBy = int.TryParse(User.FindFirst("sub")?.Value, out var sub) ? sub : (int?)null;
         rental.Status = request.Status;
         _context.RentalStatusHistories.Add(new RentalStatusHistory
         {
             RentalId = id,
             OldStatus = oldStatus,
             NewStatus = request.Status,
-            ChangedBy = int.TryParse(User.FindFirst("sub")?.Value, out var sub) ? sub : null,
+            ChangedBy = changedBy,
             ChangedAt = DateTime.UtcNow
+        });
+        _context.ActivityLogs.Add(new ActivityLog
+        {
+            UserId = changedBy,
+            Action = $"RentalStatusChanged:{request.Status}",
+            EntityType = "Rental",
+            EntityId = id,
+            OccurredAt = DateTime.UtcNow
+        });
+        var notifType = await _context.NotificationTypes.FirstOrDefaultAsync(nt => nt.TypeName == "BookingStatus");
+        if (notifType == null)
+        {
+            notifType = new NotificationType { TypeName = "BookingStatus", Description = "Rental status updated" };
+            _context.NotificationTypes.Add(notifType);
+            await _context.SaveChangesAsync();
+        }
+        _context.Notifications.Add(new Notification
+        {
+            UserId = rental.CustomerUserId,
+            NotificationTypeId = notifType.NotificationTypeId,
+            Message = $"Your rental #{id} status was updated from '{oldStatus}' to '{request.Status}'.",
+            CreatedAt = DateTime.UtcNow
         });
         await _context.SaveChangesAsync();
 
@@ -196,4 +220,140 @@ public class StaffController : ControllerBase
             .FirstAsync(r => r.RentalId == id);
         return Ok(BookingMapper.Map(updated));
     }
+
+    /// <summary>
+    /// Verify a rental booking by its tracking number (QR code verification).
+    /// GET /api/staff/verify-tracking/{trackingNumber}
+    /// </summary>
+    [Authorize("AdminOrStaff")]
+    [HttpGet("verify-tracking/{trackingNumber}")]
+    public async Task<IActionResult> VerifyTracking(string trackingNumber)
+    {
+        var code = (trackingNumber ?? string.Empty).Trim();
+        if (string.IsNullOrEmpty(code))
+            return BadRequest(new { error = "Tracking number is required." });
+
+        var rental = await _context.Rentals
+            .Include(r => r.Customer).ThenInclude(c => c!.User)
+            .Include(r => r.Listing).ThenInclude(l => l!.Category)
+            .Include(r => r.Payments)
+            .FirstOrDefaultAsync(r => r.TrackingNumber == code);
+        if (rental == null)
+            return NotFound(new { error = "No rental found for that tracking number." });
+
+        return Ok(BookingMapper.Map(rental));
+    }
+
+    /// <summary>
+    /// Inclusive access mode: staff-assisted / kiosk booking for walk-in customers without devices.
+    /// POST /api/staff/assisted-booking
+    /// </summary>
+    [Authorize("AdminOrStaff")]
+    [HttpPost("assisted-booking")]
+    public async Task<IActionResult> CreateAssistedBooking([FromBody] StaffAssistedBookingRequest request)
+    {
+        if (!ModelState.IsValid) return BadRequest(ModelState);
+        if (!int.TryParse(User.FindFirst("sub")?.Value, out var staffUserId))
+            return Unauthorized();
+
+        var listing = await _context.Listings.AsNoTracking().FirstOrDefaultAsync(l => l.ListingId == request.ListingId);
+        if (listing == null)
+            return BadRequest(new { error = $"Listing {request.ListingId} does not exist." });
+        if (!string.Equals(listing.Status, "active", StringComparison.OrdinalIgnoreCase) &&
+            !string.Equals(listing.Status, "approved", StringComparison.OrdinalIgnoreCase))
+            return BadRequest(new { error = $"Listing '{listing.Title}' is not available for booking." });
+
+        var days = (request.EndDate.ToDateTime(TimeOnly.MinValue) - request.StartDate.ToDateTime(TimeOnly.MinValue)).Days;
+        if (days < 1)
+            return BadRequest(new { error = "End date must be after start date." });
+
+        var email = request.CustomerEmail.Trim().ToLowerInvariant();
+        var customerUser = await _context.Users.Include(u => u.Customer).FirstOrDefaultAsync(u => u.Email == email);
+        if (customerUser == null)
+        {
+            customerUser = new User
+            {
+                Email = email,
+                UserName = request.CustomerName.Trim(),
+                PasswordHash = Guid.NewGuid().ToString("N"),
+                LoginType = "User",
+                IsActive = true,
+                CreatedAt = DateTime.UtcNow
+            };
+            _context.Users.Add(customerUser);
+            await _context.SaveChangesAsync();
+
+            var parts = request.CustomerName.Trim().Split(' ', 2, StringSplitOptions.RemoveEmptyEntries);
+            _context.Customers.Add(new Customer
+            {
+                CustomerId = customerUser.UserId,
+                FirstName = parts.Length > 0 ? parts[0] : request.CustomerName.Trim(),
+                LastName = parts.Length > 1 ? parts[1] : string.Empty,
+                Phone = request.CustomerPhone?.Trim(),
+                Status = false
+            });
+            await _context.SaveChangesAsync();
+        }
+
+        var trackingNumber = $"RT-{DateTime.UtcNow:yyyyMMdd}-{Guid.NewGuid().ToString("N")[..8].ToUpperInvariant()}";
+        var total = days * listing.DailyRate;
+        var rental = new Rental
+        {
+            ListingId = listing.ListingId,
+            CustomerUserId = customerUser.UserId,
+            StartDate = request.StartDate,
+            EndDate = request.EndDate,
+            Channel = "kiosk",
+            Status = "submitted",
+            TrackingNumber = trackingNumber,
+            CreatedAt = DateTime.UtcNow
+        };
+        _context.Rentals.Add(rental);
+        await _context.SaveChangesAsync();
+
+        _context.RentalStatusHistories.Add(new RentalStatusHistory
+        {
+            RentalId = rental.RentalId,
+            OldStatus = null,
+            NewStatus = "submitted",
+            ChangedBy = staffUserId,
+            ChangedAt = DateTime.UtcNow
+        });
+        _context.Payments.Add(new Payment
+        {
+            RentalId = rental.RentalId,
+            Amount = total,
+            Provider = request.PaymentMethod ?? "cod",
+            Status = "pending"
+        });
+        _context.ActivityLogs.Add(new ActivityLog
+        {
+            UserId = staffUserId,
+            Action = "AssistedBookingCreated",
+            EntityType = "Rental",
+            EntityId = rental.RentalId,
+            OccurredAt = DateTime.UtcNow
+        });
+        await _context.SaveChangesAsync();
+
+        return StatusCode(StatusCodes.Status201Created, new
+        {
+            rental.RentalId,
+            rental.TrackingNumber,
+            rental.Status,
+            rental.Channel,
+            total
+        });
+    }
+}
+
+public class StaffAssistedBookingRequest
+{
+    public int ListingId { get; set; }
+    public string CustomerName { get; set; } = string.Empty;
+    public string CustomerEmail { get; set; } = string.Empty;
+    public string? CustomerPhone { get; set; }
+    public DateOnly StartDate { get; set; }
+    public DateOnly EndDate { get; set; }
+    public string? PaymentMethod { get; set; }
 }

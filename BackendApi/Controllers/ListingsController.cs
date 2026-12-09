@@ -293,13 +293,18 @@ public class ListingsController : ControllerBase
         return CreatedAtAction(nameof(GetById), new { id = listing.ListingId }, listing);
     }
 
-    /// <summary>Update a listing.</summary>
+    /// <summary>Update a listing (owner, staff, or admin).</summary>
     [Authorize]
     [HttpPut("{id}")]
     public async Task<IActionResult> Update(int id, [FromBody] UpdateListingRequest request)
     {
         var existing = await _context.Listings.FindAsync(id);
         if (existing == null) return NotFound();
+        if (!User.IsInRole("Admin") && !User.IsInRole("Staff"))
+        {
+            if (!int.TryParse(User.FindFirst("sub")?.Value, out var callerId) || existing.OwnerUserId != callerId)
+                return Forbid();
+        }
         // Content fields only. Status, ApproveUserId, CreatedAt and the owner
         // are server-controlled (approvals go through POST {id}/approvals).
         existing.Title = request.Title;
@@ -330,11 +335,21 @@ public class ListingsController : ControllerBase
             Notes = request.Notes
         };
         _context.ListingApprovals.Add(approval);
+        if (string.Equals(request.Decision, "approved", StringComparison.OrdinalIgnoreCase))
+        {
+            listing.Status = "active";
+            listing.ApproveUserId = reviewerUserId;
+        }
+        else if (string.Equals(request.Decision, "rejected", StringComparison.OrdinalIgnoreCase))
+        {
+            listing.Status = "rejected";
+            listing.ApproveUserId = reviewerUserId;
+        }
         await _context.SaveChangesAsync();
         return Ok(approval);
     }
 
-    /// <summary>Upload one or more images for a listing.</summary>
+    /// <summary>Upload one or more images for a listing (owner, staff, or admin).</summary>
     [Authorize]
     [HttpPost("{id}/images")]
     [Consumes("multipart/form-data")]
@@ -342,6 +357,11 @@ public class ListingsController : ControllerBase
     {
         var listing = await _context.Listings.FindAsync(id);
         if (listing == null) return NotFound();
+        if (!User.IsInRole("Admin") && !User.IsInRole("Staff"))
+        {
+            if (!int.TryParse(User.FindFirst("sub")?.Value, out var callerId) || listing.OwnerUserId != callerId)
+                return Forbid();
+        }
 
         if (files == null || files.Count == 0)
             return BadRequest(new { error = "No files provided." });
@@ -356,7 +376,8 @@ public class ListingsController : ControllerBase
 
             var ext = Path.GetExtension(file.FileName);
             var filename = $"{Guid.NewGuid()}{ext}";
-            var folder = Path.Combine(_env.WebRootPath, "uploads", "listings");
+            var webRoot = _env.WebRootPath ?? Path.Combine(_env.ContentRootPath, "wwwroot");
+            var folder = Path.Combine(webRoot, "uploads", "listings");
             Directory.CreateDirectory(folder);
             var fullPath = Path.Combine(folder, filename);
 

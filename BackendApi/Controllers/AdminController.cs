@@ -1,5 +1,7 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.EntityFrameworkCore;
+using Rentify_Project_api.Data;
 using Rentify_Project_api.DTO.Incoming;
 using Rentify_Project_api.DTO.Outcoming;
 using Rentify_Project_api.Services;
@@ -12,8 +14,13 @@ namespace Rentify_Project_api.Controllers;
 public class AdminController : ControllerBase
 {
     private readonly IAdminService _adminService;
+    private readonly AppDbContext _context;
 
-    public AdminController(IAdminService adminService) => _adminService = adminService;
+    public AdminController(IAdminService adminService, AppDbContext context)
+    {
+        _adminService = adminService;
+        _context = context;
+    }
 
     // ── Staff applications ───────────────────────────────────────────────
 
@@ -306,5 +313,73 @@ public class AdminController : ControllerBase
     {
         var earnings = await _adminService.GetEarningsDataAsync();
         return Ok(earnings);
+    }
+
+    /// <summary>Get system-wide audit logs (who, what, when).</summary>
+    [HttpGet("audit-logs")]
+    public async Task<IActionResult> GetAuditLogs([FromQuery] int limit = 100)
+    {
+        var take = Math.Clamp(limit, 1, 500);
+        var logs = await _context.ActivityLogs
+            .Include(a => a.User)
+            .OrderByDescending(a => a.OccurredAt)
+            .Take(take)
+            .Select(a => new
+            {
+                a.LogId,
+                a.UserId,
+                UserEmail = a.User != null ? a.User.Email : null,
+                UserName = a.User != null ? a.User.UserName : null,
+                a.Action,
+                a.EntityType,
+                a.EntityId,
+                a.OccurredAt
+            })
+            .ToListAsync();
+        return Ok(logs);
+    }
+
+    /// <summary>Get summary report of rentals and revenue, or export as CSV (?format=csv).</summary>
+    [HttpGet("reports/summary")]
+    public async Task<IActionResult> GetReportsSummary([FromQuery] string? format = null)
+    {
+        var rentals = await _context.Rentals
+            .AsNoTracking()
+            .Include(r => r.Payments)
+            .ToListAsync();
+
+        var totalRentals = rentals.Count;
+        var byStatus = rentals
+            .GroupBy(r => r.Status ?? "unknown")
+            .Select(g => new { Status = g.Key, Count = g.Count() })
+            .OrderBy(x => x.Status)
+            .ToList();
+        var totalRevenue = rentals
+            .SelectMany(r => r.Payments)
+            .Where(p => p.Status != "refunded")
+            .Sum(p => p.Amount);
+        var avgDays = totalRentals > 0
+            ? Math.Round(rentals.Average(r => (r.EndDate.ToDateTime(TimeOnly.MinValue) - r.StartDate.ToDateTime(TimeOnly.MinValue)).Days), 2)
+            : 0;
+
+        if (string.Equals(format, "csv", StringComparison.OrdinalIgnoreCase))
+        {
+            var sb = new System.Text.StringBuilder();
+            sb.AppendLine("Metric,Value");
+            sb.AppendLine($"TotalRentals,{totalRentals}");
+            sb.AppendLine($"TotalRevenue,{totalRevenue:F2}");
+            sb.AppendLine($"AverageDurationDays,{avgDays}");
+            foreach (var row in byStatus)
+                sb.AppendLine($"Status_{row.Status},{row.Count}");
+            return File(System.Text.Encoding.UTF8.GetBytes(sb.ToString()), "text/csv", $"rentify-summary-{DateTime.UtcNow:yyyy-MM-dd}.csv");
+        }
+
+        return Ok(new
+        {
+            totalRentals,
+            totalRevenue,
+            averageDurationDays = avgDays,
+            byStatus
+        });
     }
 }

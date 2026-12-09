@@ -152,8 +152,9 @@ public class MessagesController : ControllerBase
         // Set-based update: the pair above is AsNoTracking, so we must not rely on
         // the tracked entities — write ReadAt directly to the matching rows.
         var now = DateTime.UtcNow;
+        var other = IsOwner() ? b : a;
         var marked = await _context.Messages
-            .Where(m => (m.SenderId == a && m.RecipientId == me)
+            .Where(m => (m.SenderId == other && m.RecipientId == me)
                     && (m.ReadAt == null))
             .ExecuteUpdateAsync(s => s.SetProperty(m => m.ReadAt, now));
         if (marked > 0)

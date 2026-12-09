@@ -679,7 +679,7 @@ public class AdminService : IAdminService
         // Active rentals (status = active or under_review or ready)
         var activeStatuses = new[] { "active", "under_review", "ready" };
         var activeRentals = await _context.Rentals
-            .CountAsync(r => activeStatuses.Contains(r.Status!.ToLowerInvariant()));
+            .CountAsync(r => r.Status != null && activeStatuses.Contains(r.Status.ToLower()));
 
         // Listed items (active listings)
         var listedItems = await _context.Listings
@@ -688,7 +688,7 @@ public class AdminService : IAdminService
         // Pending requests (rentals with submitted/under_review status)
         var pendingStatuses = new[] { "submitted", "under_review", "pending" };
         var pendingRequests = await _context.Rentals
-            .CountAsync(r => pendingStatuses.Contains(r.Status!.ToLowerInvariant()));
+            .CountAsync(r => r.Status != null && pendingStatuses.Contains(r.Status.ToLower()));
 
         // Requests per week (last 4 weeks)
         var fourWeeksAgo = DateTime.UtcNow.AddDays(-28);
@@ -700,7 +700,7 @@ public class AdminService : IAdminService
 
         // Average processing time (hours from submitted to active/completed for completed rentals)
         var completedRentals = await _context.Rentals
-            .Where(r => r.Status!.ToLowerInvariant() == "completed" || r.Status!.ToLowerInvariant() == "active")
+            .Where(r => r.Status != null && (r.Status.ToLower() == "completed" || r.Status.ToLower() == "active"))
             .Include(r => r.StatusHistory)
             .ToListAsync();
 
@@ -880,9 +880,9 @@ public class AdminService : IAdminService
         var monthlyEarnings = await GetMonthlyEarningsAsync(6);
 
         var completedRentals = await _context.Rentals
-            .CountAsync(r => r.Status!.ToLowerInvariant() == "completed");
+            .CountAsync(r => r.Status != null && r.Status.ToLower() == "completed");
         var cancelledRentals = await _context.Rentals
-            .CountAsync(r => r.Status!.ToLowerInvariant() == "cancelled");
+            .CountAsync(r => r.Status != null && r.Status.ToLower() == "cancelled");
 
         return new AdminEarningsDto
         {

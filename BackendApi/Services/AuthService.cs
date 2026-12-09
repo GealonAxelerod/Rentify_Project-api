@@ -55,7 +55,17 @@ public class AuthService : IAuthService
 
         // Mark customer online (staff have no Customer row, so this is a no-op for them)
         var customer = await _context.Customers.FirstOrDefaultAsync(c => c.CustomerId == user.UserId);
-        if (customer != null) { customer.Status = true; await _context.SaveChangesAsync(); }
+        if (customer != null) { customer.Status = true; }
+
+        await _context.ActivityLogs.AddAsync(new ActivityLog
+        {
+            UserId = user.UserId,
+            Action = "Login",
+            EntityType = "User",
+            EntityId = user.UserId,
+            OccurredAt = DateTime.UtcNow
+        });
+        await _context.SaveChangesAsync();
 
         return BuildToken(user);
     }
@@ -69,13 +79,33 @@ public class AuthService : IAuthService
         if (!VerifyPassword(user, request.Password))
             return new AuthResponse { Message = "Invalid credentials or not an admin account." };
 
+        await _context.ActivityLogs.AddAsync(new ActivityLog
+        {
+            UserId = user.UserId,
+            Action = "AdminLogin",
+            EntityType = "User",
+            EntityId = user.UserId,
+            OccurredAt = DateTime.UtcNow
+        });
+        await _context.SaveChangesAsync();
+
         return BuildToken(user, "Admin login successful.");
     }
 
     public async Task LogoutAsync(int userId)
     {
         var customer = await _context.Customers.FirstOrDefaultAsync(c => c.CustomerId == userId);
-        if (customer != null) { customer.Status = false; await _context.SaveChangesAsync(); }
+        if (customer != null) { customer.Status = false; }
+
+        await _context.ActivityLogs.AddAsync(new ActivityLog
+        {
+            UserId = userId,
+            Action = "Logout",
+            EntityType = "User",
+            EntityId = userId,
+            OccurredAt = DateTime.UtcNow
+        });
+        await _context.SaveChangesAsync();
     }
 
     // ── Account management (customer settings pages) ────────────────────

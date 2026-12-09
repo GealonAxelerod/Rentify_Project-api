@@ -87,15 +87,15 @@ builder.Services.AddRateLimiter(options =>
 
     options.AddFixedWindowLimiter("auth", limiter =>
     {
-        limiter.PermitLimit = 5;
-        limiter.Window = TimeSpan.FromMinutes(15);
+        limiter.PermitLimit = 30;
+        limiter.Window = TimeSpan.FromMinutes(5);
         limiter.QueueLimit = 0;
     });
 
     options.AddFixedWindowLimiter("otp", limiter =>
     {
-        limiter.PermitLimit = 5;
-        limiter.Window = TimeSpan.FromMinutes(15);
+        limiter.PermitLimit = 30;
+        limiter.Window = TimeSpan.FromMinutes(5);
         limiter.QueueLimit = 0;
     });
 });

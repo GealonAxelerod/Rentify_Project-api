@@ -16,10 +16,15 @@ public class NotificationsController : ControllerBase
 
     public NotificationsController(AppDbContext context) => _context = context;
 
-    /// <summary>Get all notifications for a user.</summary>
+    /// <summary>Get all notifications for a user (self or Admin).</summary>
     [HttpGet("user/{userId}")]
     public async Task<IActionResult> GetByUser(int userId)
     {
+        if (!User.IsInRole("Admin"))
+        {
+            if (!int.TryParse(User.FindFirst("sub")?.Value, out var callerId) || callerId != userId)
+                return Forbid();
+        }
         var notifications = await _context.Notifications
             .Where(n => n.UserId == userId)
             .Include(n => n.NotificationType)
@@ -28,28 +33,40 @@ public class NotificationsController : ControllerBase
         return Ok(notifications);
     }
 
-    /// <summary>Get a notification by ID.</summary>
+    /// <summary>Get a notification by ID (owner or Admin).</summary>
     [HttpGet("{id}")]
     public async Task<IActionResult> GetById(int id)
     {
         var notification = await _context.Notifications
             .Include(n => n.NotificationType)
             .FirstOrDefaultAsync(n => n.NotificationId == id);
-        return notification == null ? NotFound() : Ok(notification);
+        if (notification == null) return NotFound();
+        if (!User.IsInRole("Admin"))
+        {
+            if (!int.TryParse(User.FindFirst("sub")?.Value, out var callerId) || notification.UserId != callerId)
+                return Forbid();
+        }
+        return Ok(notification);
     }
 
-    /// <summary>Mark a notification as read.</summary>
+    /// <summary>Mark a notification as read (owner or Admin).</summary>
     [HttpPut("{id}/read")]
     public async Task<IActionResult> MarkRead(int id)
     {
         var notification = await _context.Notifications.FindAsync(id);
         if (notification == null) return NotFound();
+        if (!User.IsInRole("Admin"))
+        {
+            if (!int.TryParse(User.FindFirst("sub")?.Value, out var callerId) || notification.UserId != callerId)
+                return Forbid();
+        }
         notification.ReadAt = DateTime.UtcNow;
         await _context.SaveChangesAsync();
         return NoContent();
     }
 
-    /// <summary>Create a notification.</summary>
+    /// <summary>Create a notification (Admin or Staff).</summary>
+    [Authorize("AdminOrStaff")]
     [HttpPost]
     public async Task<IActionResult> Create([FromBody] CreateNotificationRequest request)
     {

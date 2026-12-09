@@ -20,7 +20,14 @@ public class CategoriesController : ControllerBase
     public async Task<IActionResult> GetAll()
     {
         var categories = await _context.Categories
-            .Include(c => c.User)
+            .AsNoTracking()
+            .Select(c => new
+            {
+                c.CategoryId,
+                c.CategoryName,
+                c.Description,
+                c.UserId
+            })
             .ToListAsync();
         return Ok(categories);
     }
@@ -30,9 +37,16 @@ public class CategoriesController : ControllerBase
     public async Task<IActionResult> GetById(int id)
     {
         var category = await _context.Categories
-            .Include(c => c.User)
-            .Include(c => c.Listings)
-            .FirstOrDefaultAsync(c => c.CategoryId == id);
+            .AsNoTracking()
+            .Where(c => c.CategoryId == id)
+            .Select(c => new
+            {
+                c.CategoryId,
+                c.CategoryName,
+                c.Description,
+                c.UserId
+            })
+            .FirstOrDefaultAsync();
         return category == null ? NotFound() : Ok(category);
     }
 

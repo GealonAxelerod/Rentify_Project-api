@@ -112,16 +112,29 @@ public class RentalsController : ControllerBase
             if (listing == null)
                 return BadRequest(new { error = $"Listing {item.ItemId} does not exist" });
 
+            if (!string.Equals(listing.Status, "active", StringComparison.OrdinalIgnoreCase) &&
+                !string.Equals(listing.Status, "approved", StringComparison.OrdinalIgnoreCase))
+                return BadRequest(new { error = $"Listing {item.ItemId} is not available for booking." });
+
             var days = (item.EndDate.ToDateTime(TimeOnly.MinValue) - item.StartDate.ToDateTime(TimeOnly.MinValue)).Days;
             if (days < 1)
                 return BadRequest(new { error = $"Invalid dates for listing {item.ItemId}: end must be after start" });
+
+            var hasOverlap = await _context.Rentals.AnyAsync(r =>
+                r.ListingId == item.ItemId &&
+                r.Status != "cancelled" &&
+                r.Status != "rejected" &&
+                r.StartDate < item.EndDate &&
+                r.EndDate > item.StartDate);
+            if (hasOverlap)
+                return Conflict(new { error = $"Listing '{listing.Title}' is already booked for the selected dates." });
 
             var total = days * listing.DailyRate;
 
             // A tracking number the customer can read off the receipt (or its
             // QR code) to reference this booking with staff. "RT-" is reserved
             // for rentals (refund requests use "RF-").
-            var random = new Guid();
+            var random = Guid.NewGuid();
             var trackingNumber = $"RT-{DateTime.UtcNow:yyyyMMdd}-{random.ToString("N")[..8].ToUpperInvariant()}";
 
             var rental = new Rental
@@ -157,6 +170,17 @@ public class RentalsController : ControllerBase
                 Provider = request.PaymentMethod,
                 Status = "pending"
             });
+            _context.ActivityLogs.Add(new ActivityLog
+            {
+                UserId = customerUserId,
+                Action = "RentalCreated",
+                EntityType = "Rental",
+                EntityId = rental.RentalId,
+                OccurredAt = DateTime.UtcNow
+            });
+            await NotifyCustomerAsync(customerUserId, "Booking",
+                $"Your booking for '{listing.Title}' (Ref: {trackingNumber}) has been submitted.",
+                "Rental booking submitted");
             await _context.SaveChangesAsync();
 
             bookings.Add(new
@@ -189,15 +213,27 @@ public class RentalsController : ControllerBase
         // Record the transition so GET {id}/status-history actually returns rows
         // (this action is the only writer of Rental.Status).
         var oldStatus = rental.Status;
+        var changedBy = int.TryParse(User.FindFirst("sub")?.Value, out var sub) ? sub : (int?)null;
         rental.Status = request.Status;
         _context.RentalStatusHistories.Add(new RentalStatusHistory
         {
             RentalId = id,
             OldStatus = oldStatus,
             NewStatus = request.Status,
-            ChangedBy = int.TryParse(User.FindFirst("sub")?.Value, out var sub) ? sub : null,
+            ChangedBy = changedBy,
             ChangedAt = DateTime.UtcNow
         });
+        _context.ActivityLogs.Add(new ActivityLog
+        {
+            UserId = changedBy,
+            Action = $"RentalStatusChanged:{request.Status}",
+            EntityType = "Rental",
+            EntityId = id,
+            OccurredAt = DateTime.UtcNow
+        });
+        await NotifyCustomerAsync(rental.CustomerUserId, "BookingStatus",
+            $"Your rental #{id} status was updated from '{oldStatus}' to '{request.Status}'.",
+            "Rental status updated");
         await _context.SaveChangesAsync();
 
         // The admin UI does `await res.json()` and replaces the row, so return the
@@ -210,15 +246,34 @@ public class RentalsController : ControllerBase
         return Ok(BookingMapper.Map(updated));
     }
 
-    /// <summary>Get status history for a rental.</summary>
-    [Authorize("AdminOrStaff")]
+    /// <summary>Get status history for a rental (Admin, Staff, or the owning customer).</summary>
+    [Authorize("UserOrAdmin")]
     [HttpGet("{id}/status-history")]
     public async Task<IActionResult> GetStatusHistory(int id)
     {
+        var rental = await _context.Rentals.AsNoTracking().FirstOrDefaultAsync(r => r.RentalId == id);
+        if (rental == null) return NotFound();
+
+        if (!User.IsInRole("Admin") && !User.IsInRole("Staff"))
+        {
+            if (!int.TryParse(User.FindFirst("sub")?.Value, out var callerId) || rental.CustomerUserId != callerId)
+                return Forbid();
+        }
+
         var history = await _context.RentalStatusHistories
             .Where(h => h.RentalId == id)
             .Include(h => h.ChangedByUser)
             .OrderBy(h => h.ChangedAt)
+            .Select(h => new
+            {
+                h.HistoryId,
+                h.RentalId,
+                h.OldStatus,
+                h.NewStatus,
+                h.ChangedBy,
+                ChangedByName = h.ChangedByUser != null ? h.ChangedByUser.UserName : null,
+                h.ChangedAt
+            })
             .ToListAsync();
         return Ok(history);
     }
@@ -444,6 +499,17 @@ public class RentalsController : ControllerBase
             ChangedBy = sub,
             ChangedAt = cancelledAt
         });
+        _context.ActivityLogs.Add(new ActivityLog
+        {
+            UserId = sub,
+            Action = "RentalCancelled",
+            EntityType = "Rental",
+            EntityId = id,
+            OccurredAt = cancelledAt
+        });
+        await NotifyCustomerAsync(rental.CustomerUserId, "BookingCancelled",
+            $"Your rental #{id} has been cancelled.",
+            "Rental cancelled");
         await _context.SaveChangesAsync();
 
         return Ok(new
@@ -511,6 +577,7 @@ public class RentalsController : ControllerBase
     /// </summary>
     private static object ToReviewResponse(Review rv) => new
     {
+        id = rv.ReviewId,
         rv.ReviewId,
         rentalId = rv.RentalId ?? 0,
         customerId = rv.ReviewerId ?? 0,
@@ -518,4 +585,23 @@ public class RentalsController : ControllerBase
         rv.Message,
         submittedAt = rv.CreatedAt
     };
+
+    private async Task NotifyCustomerAsync(int userId, string typeName, string message, string typeDescription)
+    {
+        var notifType = await _context.NotificationTypes
+            .FirstOrDefaultAsync(nt => nt.TypeName == typeName);
+        if (notifType == null)
+        {
+            notifType = new NotificationType { TypeName = typeName, Description = typeDescription };
+            _context.NotificationTypes.Add(notifType);
+            await _context.SaveChangesAsync();
+        }
+        _context.Notifications.Add(new Notification
+        {
+            UserId = userId,
+            NotificationTypeId = notifType.NotificationTypeId,
+            Message = message,
+            CreatedAt = DateTime.UtcNow
+        });
+    }
 }

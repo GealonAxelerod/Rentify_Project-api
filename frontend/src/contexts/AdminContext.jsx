@@ -78,7 +78,14 @@ export function AdminProvider({ children }) {
     signAdminIn(adminUser)
   }
 
-  const adminLogout = () => {
+  const adminLogout = async () => {
+    if (!isDemoMode) {
+      try {
+        await apiFetch('/api/auth/logout', { method: 'POST' })
+      } catch {
+        // ignore — local clear always proceeds
+      }
+    }
     sessionStorage.removeItem(STORAGE_KEY)
     sessionStorage.removeItem('rentify_access_token')
     sessionStorage.removeItem('rentify_token_expiry')

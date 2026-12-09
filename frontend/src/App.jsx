@@ -1,13 +1,14 @@
-import { useState, useEffect, useRef, useCallback, Suspense, lazy } from 'react'
+import { useState, useEffect, useRef, Suspense, lazy } from 'react'
 import PropTypes from 'prop-types'
 import { Routes, Route, Navigate, Link, NavLink, useNavigate, useLocation } from 'react-router-dom'
-import { Bell, User, ShoppingCart, MessageCircle, X, Trash2, ArrowRight, Moon, Sun, ChevronDown, LogOut } from 'lucide-react'
+import { Bell, User, ShoppingCart, MessageCircle, X, Trash2, ArrowRight, Moon, Sun, ChevronDown, LogOut, Settings as SettingsIcon } from 'lucide-react'
 import { useApp } from './contexts/AppContext'
 import BottomNav from './components/BottomNav'
 import RentifyLogo from './components/RentifyLogo'
 import ErrorBoundary from './components/ErrorBoundary'
 import SessionTimeoutBanner from './components/SessionTimeoutBanner'
 import LoadingScreen from './components/LoadingScreen'
+import LogoutConfirmationModal from './components/LogoutConfirmationModal'
 import Landing from './pages/customerpages/Landing'
 import RentalAssistant from './components/RentalAssistant'
 
@@ -79,7 +80,7 @@ const ResetPassword = lazy(() => import('./pages/customerpages/ResetPassword'))
 const PUBLIC_ROUTES = ['/', '/login', '/register', '/owner/login', '/forgot-password', '/verify-reset-code', '/reset-password', '/landing']
 
 function GetLayout({ children }) {
-  const { isLoggedIn, cart, removeFromCart, logout, unreadMessageCount, theme, toggleTheme } = useApp()
+  const { user, isLoggedIn, cart, removeFromCart, logout, unreadMessageCount, theme, toggleTheme } = useApp()
   const navigate = useNavigate()
   const { pathname } = useLocation()
   const [cartOpen, setCartOpen] = useState(false)
@@ -88,10 +89,11 @@ function GetLayout({ children }) {
   const [messagesOpen, setMessagesOpen] = useState(false)
   const profileMenuRef = useRef(null)
   const profileMenuButtonRef = useRef(null)
-  const logoutModalRef = useRef(null)
-  const logoutCancelRef = useRef(null)
   const cartCount = cart.length
   const cartSubtotal = cart.reduce((sum, c) => sum + (c.price || 0), 0)
+  const customerName = user?.name || 'Customer'
+  const customerEmail = user?.email || ''
+  const customerAvatar = user?.profileImage || user?.avatar || customerName.slice(0, 2).toUpperCase()
 
   useEffect(() => {
     if (!profileMenuOpen) return undefined
@@ -114,48 +116,6 @@ function GetLayout({ children }) {
     }
   }, [profileMenuOpen])
 
-  const closeLogoutConfirmation = useCallback(() => {
-    setLogoutConfirmationOpen(false)
-    requestAnimationFrame(() => profileMenuButtonRef.current?.focus())
-  }, [])
-
-  useEffect(() => {
-    if (!logoutConfirmationOpen) return undefined
-
-    const previousOverflow = document.body.style.overflow
-    document.body.style.overflow = 'hidden'
-    logoutCancelRef.current?.focus()
-
-    const handleKeyDown = (event) => {
-      if (event.key === 'Escape') {
-        event.preventDefault()
-        closeLogoutConfirmation()
-        return
-      }
-
-      if (event.key === 'Tab') {
-        const focusableElements = logoutModalRef.current?.querySelectorAll('button:not(:disabled)')
-        if (!focusableElements?.length) return
-
-        const firstElement = focusableElements[0]
-        const lastElement = focusableElements[focusableElements.length - 1]
-        if (event.shiftKey && document.activeElement === firstElement) {
-          event.preventDefault()
-          lastElement.focus()
-        } else if (!event.shiftKey && document.activeElement === lastElement) {
-          event.preventDefault()
-          firstElement.focus()
-        }
-      }
-    }
-
-    window.addEventListener('keydown', handleKeyDown)
-    return () => {
-      window.removeEventListener('keydown', handleKeyDown)
-      document.body.style.overflow = previousOverflow
-    }
-  }, [logoutConfirmationOpen, closeLogoutConfirmation])
-
   const goCheckout = () => { setCartOpen(false); navigate('/search') }
   const goReserve = () => { setCartOpen(false); navigate('/checkout') }
   const viewCartItem = (id) => { setCartOpen(false); navigate(`/item/${id}`) }
@@ -172,9 +132,9 @@ function GetLayout({ children }) {
     setMessagesOpen(false)
     if (pathname === '/messages') navigate('/home', { replace: true })
   }
-  const confirmLogout = () => {
+  const confirmLogout = async () => {
     setLogoutConfirmationOpen(false)
-    logout()
+    await logout()
     navigate('/login', { replace: true })
   }
 
@@ -230,17 +190,40 @@ function GetLayout({ children }) {
                 </button>
                 {profileMenuOpen && (
                   <div className="app-topbar-profile-menu" role="menu" aria-label="Profile options">
-                    <Link to="/profile" role="menuitem" onClick={() => setProfileMenuOpen(false)}>Profile</Link>
-                    <Link to="/account-settings" role="menuitem" onClick={() => setProfileMenuOpen(false)}>Account settings</Link>
+                    <div className="app-topbar-menu-user">
+                      <span className="app-topbar-menu-avatar" aria-hidden="true">
+                        {typeof customerAvatar === 'string' && /^(https?:\/\/|data:image\/|\/)/i.test(customerAvatar) ? (
+                          <img src={customerAvatar} alt="" />
+                        ) : (
+                          customerAvatar
+                        )}
+                      </span>
+                      <div className="app-topbar-menu-user-info">
+                        <p className="app-topbar-menu-name">{customerName}</p>
+                        {customerEmail && <p className="app-topbar-menu-email">{customerEmail}</p>}
+                      </div>
+                    </div>
+                    <div className="app-topbar-menu-divider" />
+                    <Link to="/profile" role="menuitem" onClick={() => setProfileMenuOpen(false)}>
+                      <User size={15} aria-hidden="true" />
+                      Profile
+                    </Link>
+                    <Link to="/account-settings" role="menuitem" onClick={() => setProfileMenuOpen(false)}>
+                      <SettingsIcon size={15} aria-hidden="true" />
+                      Account settings
+                    </Link>
+                    <div className="app-topbar-menu-divider" />
                     <button
                       type="button"
                       role="menuitem"
+                      className="app-topbar-menu-signout"
                       onClick={() => {
                         setProfileMenuOpen(false)
                         setLogoutConfirmationOpen(true)
                       }}
                     >
-                      Log out
+                      <LogOut size={15} aria-hidden="true" />
+                      Sign out
                     </button>
                   </div>
                 )}
@@ -263,52 +246,16 @@ function GetLayout({ children }) {
         </div>
       </header>
 
-      {logoutConfirmationOpen && (
-        <div
-          className="logout-confirmation-overlay"
-          role="presentation"
-          onClick={closeLogoutConfirmation}
-        >
-          <section
-            ref={logoutModalRef}
-            className="logout-confirmation-modal"
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="logout-confirmation-title"
-            aria-describedby="logout-confirmation-description"
-            onClick={event => event.stopPropagation()}
-          >
-            <button
-              className="logout-confirmation-close"
-              type="button"
-              aria-label="Close logout confirmation"
-              onClick={closeLogoutConfirmation}
-            >
-              <X size={18} aria-hidden="true" />
-            </button>
-            <span className="logout-confirmation-icon" aria-hidden="true">
-              <LogOut size={23} />
-            </span>
-            <h2 id="logout-confirmation-title">Are you sure you want to log out?</h2>
-            <p id="logout-confirmation-description">
-              You will need to log in again to access your account.
-            </p>
-            <div className="logout-confirmation-actions">
-              <button
-                ref={logoutCancelRef}
-                className="logout-confirmation-cancel"
-                type="button"
-                onClick={closeLogoutConfirmation}
-              >
-                Cancel
-              </button>
-              <button className="logout-confirmation-confirm" type="button" onClick={confirmLogout}>
-                Yes, Log Out
-              </button>
-            </div>
-          </section>
-        </div>
-      )}
+      <LogoutConfirmationModal
+        open={logoutConfirmationOpen}
+        onClose={() => setLogoutConfirmationOpen(false)}
+        onConfirm={confirmLogout}
+        role={user?.role || 'Customer'}
+        userName={customerName}
+        userEmail={customerEmail}
+        userAvatar={customerAvatar}
+        returnFocusRef={profileMenuButtonRef}
+      />
 
       {/* Cart drawer */}
       <div className={`cart-drawer-overlay${cartOpen ? ' open' : ''}`} aria-hidden={!cartOpen}>

@@ -19,6 +19,7 @@ import {
 import { useApp } from '../contexts/AppContext'
 import '../pages/adminpages/Admin.css'
 import RentifyLogo from './RentifyLogo'
+import LogoutConfirmationModal from './LogoutConfirmationModal'
 
 // ── Staff sidebar navigation ──
 const NAV_SECTIONS = [
@@ -53,8 +54,10 @@ export default function StaffLayout() {
 
   const [sidebarOpen, setSidebarOpen]   = useState(false)   // mobile drawer
   const [hamburgerOpen, setHamburgerOpen] = useState(false) // header dropdown
+  const [logoutConfirmationOpen, setLogoutConfirmationOpen] = useState(false)
 
   const hamburgerRef = useRef(null)
+  const hamburgerButtonRef = useRef(null)
 
   // Close hamburger dropdown on outside click
   useEffect(() => {
@@ -124,6 +127,7 @@ export default function StaffLayout() {
           {/* Hamburger button + dropdown */}
           <div className="admin-hamburger-wrap" ref={hamburgerRef}>
             <button
+              ref={hamburgerButtonRef}
               className={`admin-hamburger-btn ${hamburgerOpen ? 'is-open' : ''}`}
               onClick={() => setHamburgerOpen(p => !p)}
               aria-label="Open menu"
@@ -156,7 +160,10 @@ export default function StaffLayout() {
                 <button
                   className="admin-hdd-item admin-hdd-signout"
                   role="menuitem"
-                  onClick={() => { setHamburgerOpen(false); logout(); navigate('/login') }}
+                  onClick={() => {
+                    setHamburgerOpen(false)
+                    setLogoutConfirmationOpen(true)
+                  }}
                 >
                   <LogOut size={15} />
                   Sign out
@@ -166,6 +173,21 @@ export default function StaffLayout() {
           </div>
         </div>
       </header>
+
+      <LogoutConfirmationModal
+        open={logoutConfirmationOpen}
+        onClose={() => setLogoutConfirmationOpen(false)}
+        onConfirm={async () => {
+          setLogoutConfirmationOpen(false)
+          await logout()
+          navigate('/login', { replace: true })
+        }}
+        role="Staff"
+        userName={displayName}
+        userEmail={displayEmail}
+        userAvatar={avatar}
+        returnFocusRef={hamburgerButtonRef}
+      />
 
       {/* ════════════════════════════════════════
           BODY  (sidebar + main)

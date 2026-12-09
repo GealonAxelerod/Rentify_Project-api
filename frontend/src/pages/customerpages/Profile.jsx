@@ -1,16 +1,16 @@
-import { useRef, useState, useMemo, useEffect } from 'react';
+import { useRef, useState, useMemo } from 'react';
 import { Camera, User, Mail, MapPin, Phone, Calendar, CalendarDays, Edit2, Shield, Bell, LogOut, Trash2, Check, Heart, ChevronRight, Settings, IdCard } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { useApp } from '../../contexts/AppContext';
 import BackButton from '../../components/BackButton';
+import LogoutConfirmationModal from '../../components/LogoutConfirmationModal';
 import './Profile.css';
 
 export default function Profile() {
   const navigate = useNavigate();
   const { logout, user, updateUser, rentals, favorites } = useApp();
   const fileInputRef = useRef(null);
-  const logoutCancelRef = useRef(null);
-  const logoutModalRef = useRef(null);
+  const logoutTriggerRef = useRef(null);
   const [editMode, setEditMode] = useState(false);
   const [logoutConfirmationOpen, setLogoutConfirmationOpen] = useState(false);
   const [profile, setProfile] = useState({
@@ -91,49 +91,11 @@ export default function Profile() {
     return `tel:${digits}`;
   };
 
-  const handleLogout = () => {
-    logout();
+  const handleLogout = async () => {
+    setLogoutConfirmationOpen(false);
+    await logout();
     navigate('/login', { replace: true });
   };
-
-  useEffect(() => {
-    if (!logoutConfirmationOpen) return undefined;
-
-    const previousFocus = document.activeElement;
-    const previousOverflow = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
-    logoutCancelRef.current?.focus();
-
-    const handleKeyDown = (event) => {
-      if (event.key === 'Escape') {
-        event.preventDefault();
-        setLogoutConfirmationOpen(false);
-        return;
-      }
-
-      if (event.key === 'Tab') {
-        const focusableElements = logoutModalRef.current?.querySelectorAll('button:not(:disabled)');
-        if (!focusableElements?.length) return;
-
-        const firstElement = focusableElements[0];
-        const lastElement = focusableElements[focusableElements.length - 1];
-        if (event.shiftKey && document.activeElement === firstElement) {
-          event.preventDefault();
-          lastElement.focus();
-        } else if (!event.shiftKey && document.activeElement === lastElement) {
-          event.preventDefault();
-          firstElement.focus();
-        }
-      }
-    };
-
-    window.addEventListener('keydown', handleKeyDown);
-    return () => {
-      window.removeEventListener('keydown', handleKeyDown);
-      document.body.style.overflow = previousOverflow;
-      if (previousFocus instanceof HTMLElement && previousFocus.isConnected) previousFocus.focus();
-    };
-  }, [logoutConfirmationOpen]);
 
   // Compute stats from rentals and favorites
   const stats = useMemo(() => {
@@ -283,62 +245,27 @@ export default function Profile() {
           <ChevronRight className="profile-nav-chevron" size={18} aria-hidden="true" />
         </button>
         <button
+          ref={logoutTriggerRef}
           className="profile-danger-row profile-logout-row"
           onClick={() => setLogoutConfirmationOpen(true)}
           type="button"
         >
           <span className="profile-row-icon"><LogOut size={18} aria-hidden="true" /></span>
-          <span>Log Out</span>
+          <span>Sign out</span>
           <ChevronRight className="profile-nav-chevron" size={18} aria-hidden="true" />
         </button>
       </section>
 
-      {logoutConfirmationOpen && (
-        <div
-          className="profile-logout-overlay"
-          role="presentation"
-          onClick={() => setLogoutConfirmationOpen(false)}
-        >
-          <section
-            ref={logoutModalRef}
-            className="profile-logout-modal"
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="profile-logout-title"
-            aria-describedby="profile-logout-description"
-            onClick={event => event.stopPropagation()}
-          >
-            <button
-              className="profile-logout-close"
-              type="button"
-              aria-label="Close logout confirmation"
-              onClick={() => setLogoutConfirmationOpen(false)}
-            >
-              <span aria-hidden="true">×</span>
-            </button>
-            <span className="profile-logout-icon" aria-hidden="true">
-              <LogOut size={23} />
-            </span>
-            <h2 id="profile-logout-title">Are you sure you want to log out?</h2>
-            <p id="profile-logout-description">
-              You will need to log in again to access your account.
-            </p>
-            <div className="profile-logout-actions">
-              <button
-                ref={logoutCancelRef}
-                className="profile-logout-cancel"
-                type="button"
-                onClick={() => setLogoutConfirmationOpen(false)}
-              >
-                Cancel
-              </button>
-              <button className="profile-logout-confirm" type="button" onClick={handleLogout}>
-                Yes, Log Out
-              </button>
-            </div>
-          </section>
-        </div>
-      )}
+      <LogoutConfirmationModal
+        open={logoutConfirmationOpen}
+        onClose={() => setLogoutConfirmationOpen(false)}
+        onConfirm={handleLogout}
+        role={user?.role || 'Customer'}
+        userName={user?.name}
+        userEmail={user?.email}
+        userAvatar={profileImage || user?.avatar}
+        returnFocusRef={logoutTriggerRef}
+      />
     </div>
   );
 }

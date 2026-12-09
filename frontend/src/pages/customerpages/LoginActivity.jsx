@@ -1,7 +1,9 @@
-import { useMemo } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { Monitor, ShieldCheck, LogOut } from 'lucide-react';
+import { useNavigate } from 'react-router-dom';
 import { useApp } from '../../contexts/AppContext';
 import SettingsPageHeader from './SettingsPageHeader';
+import LogoutConfirmationModal from '../../components/LogoutConfirmationModal';
 
 function formatTimestamp(iso) {
   if (!iso) return null;
@@ -15,6 +17,9 @@ function formatTimestamp(iso) {
 
 export default function LoginActivity() {
   const { user, logout } = useApp();
+  const navigate = useNavigate();
+  const [logoutConfirmationOpen, setLogoutConfirmationOpen] = useState(false);
+  const signOutButtonRef = useRef(null);
 
   const logEntry = useMemo(() => {
     if (!user?.email) return null;
@@ -73,7 +78,8 @@ export default function LoginActivity() {
           </div>
 
           <button
-            onClick={logout}
+            ref={signOutButtonRef}
+            onClick={() => setLogoutConfirmationOpen(true)}
             style={{
               width: '100%', marginTop: 12, padding: 10, borderRadius: 10,
               border: '1.5px solid var(--danger-line)', background: 'var(--danger-soft)',
@@ -112,6 +118,20 @@ export default function LoginActivity() {
             </div>
           </>
         )}
+        <LogoutConfirmationModal
+          open={logoutConfirmationOpen}
+          onClose={() => setLogoutConfirmationOpen(false)}
+          onConfirm={async () => {
+            setLogoutConfirmationOpen(false);
+            await logout();
+            navigate('/login', { replace: true });
+          }}
+          role={user?.role || 'Customer'}
+          userName={user?.name}
+          userEmail={user?.email}
+          userAvatar={user?.profileImage || user?.avatar}
+          returnFocusRef={signOutButtonRef}
+        />
       </div>
     </div>
   );

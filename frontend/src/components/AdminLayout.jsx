@@ -20,6 +20,7 @@ import { useAdmin } from '../contexts/AdminContext'
 import { useApp } from '../contexts/AppContext'
 import '../pages/adminpages/Admin.css'
 import RentifyLogo from './RentifyLogo'
+import LogoutConfirmationModal from './LogoutConfirmationModal'
 
 // ── Sidebar navigation (rental ops + marketplace pages moved to /staff) ──
 const NAV_SECTIONS = [
@@ -55,8 +56,10 @@ export default function AdminLayout() {
 
   const [sidebarOpen, setSidebarOpen]   = useState(false)   // mobile drawer
   const [hamburgerOpen, setHamburgerOpen] = useState(false) // header dropdown
+  const [logoutConfirmationOpen, setLogoutConfirmationOpen] = useState(false)
 
   const hamburgerRef = useRef(null)
+  const hamburgerButtonRef = useRef(null)
 
   // Close hamburger dropdown on outside click
   useEffect(() => {
@@ -121,6 +124,7 @@ export default function AdminLayout() {
           {/* Hamburger button + dropdown */}
           <div className="admin-hamburger-wrap" ref={hamburgerRef}>
             <button
+              ref={hamburgerButtonRef}
               className={`admin-hamburger-btn ${hamburgerOpen ? 'is-open' : ''}`}
               onClick={() => setHamburgerOpen(p => !p)}
               aria-label="Open menu"
@@ -153,7 +157,10 @@ export default function AdminLayout() {
                 <button
                   className="admin-hdd-item admin-hdd-signout"
                   role="menuitem"
-                  onClick={() => { setHamburgerOpen(false); adminLogout() }}
+                  onClick={() => {
+                    setHamburgerOpen(false)
+                    setLogoutConfirmationOpen(true)
+                  }}
                 >
                   <LogOut size={15} />
                   Sign out
@@ -163,6 +170,21 @@ export default function AdminLayout() {
           </div>
         </div>
       </header>
+
+      <LogoutConfirmationModal
+        open={logoutConfirmationOpen}
+        onClose={() => setLogoutConfirmationOpen(false)}
+        onConfirm={async () => {
+          setLogoutConfirmationOpen(false)
+          await adminLogout()
+          navigate('/admin/login', { replace: true })
+        }}
+        role="Admin"
+        userName={admin.name}
+        userEmail={admin.email}
+        userAvatar={admin.avatar}
+        returnFocusRef={hamburgerButtonRef}
+      />
 
       {/* ════════════════════════════════════════
           BODY  (sidebar + main)

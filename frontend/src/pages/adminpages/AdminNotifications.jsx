@@ -7,7 +7,6 @@ import {
   CalendarDays,
   AlertTriangle,
   Wallet,
-  ArrowRight,
   RefreshCw,
 } from 'lucide-react'
 import { apiFetch } from '../../lib/api'

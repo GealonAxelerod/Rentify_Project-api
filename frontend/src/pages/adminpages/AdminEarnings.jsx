@@ -99,8 +99,8 @@ export default function AdminEarnings() {
   useEffect(() => { loadEarnings() }, [loadEarnings])
 
   // Build chart data from real monthly earnings; fallback to empty array while loading
-  const monthlyEarnings = data?.monthlyEarnings ?? []
-  const revenueByCategory = data?.revenueByCategory ?? []
+  const monthlyEarnings = useMemo(() => data?.monthlyEarnings ?? [], [data])
+  const revenueByCategory = useMemo(() => data?.revenueByCategory ?? [], [data])
   const totalEarnings = data?.totalEarnings ?? 0
 
   // For 7-day / 30-day views use the last months sliced from monthly data;

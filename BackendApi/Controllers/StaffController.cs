@@ -167,6 +167,11 @@ public class StaffController : ControllerBase
         });
     }
 
+    private static readonly HashSet<string> AllowedRentalStatuses = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "submitted", "under_review", "ready", "active", "completed", "cancelled"
+    };
+
     /// <summary>
     /// Update a booking's status from the staff workspace.
     /// PATCH /api/staff/bookings/{id}/status
@@ -175,24 +180,29 @@ public class StaffController : ControllerBase
     [HttpPatch("bookings/{id}/status")]
     public async Task<IActionResult> UpdateBookingStatus(int id, [FromBody] UpdateStatusRequest request)
     {
+        if (!ModelState.IsValid) return BadRequest(ModelState);
+        var normalizedStatus = (request.Status ?? string.Empty).Trim().ToLowerInvariant();
+        if (!AllowedRentalStatuses.Contains(normalizedStatus))
+            return BadRequest(new { error = $"Invalid status '{request.Status}'. Allowed: submitted, under_review, ready, active, completed, cancelled." });
+
         var rental = await _context.Rentals.FindAsync(id);
         if (rental == null) return NotFound();
 
         var oldStatus = rental.Status;
         var changedBy = int.TryParse(User.FindFirst("sub")?.Value, out var sub) ? sub : (int?)null;
-        rental.Status = request.Status;
+        rental.Status = normalizedStatus;
         _context.RentalStatusHistories.Add(new RentalStatusHistory
         {
             RentalId = id,
             OldStatus = oldStatus,
-            NewStatus = request.Status,
+            NewStatus = normalizedStatus,
             ChangedBy = changedBy,
             ChangedAt = DateTime.UtcNow
         });
         _context.ActivityLogs.Add(new ActivityLog
         {
             UserId = changedBy,
-            Action = $"RentalStatusChanged:{request.Status}",
+            Action = $"RentalStatusChanged:{normalizedStatus}",
             EntityType = "Rental",
             EntityId = id,
             OccurredAt = DateTime.UtcNow
@@ -208,7 +218,7 @@ public class StaffController : ControllerBase
         {
             UserId = rental.CustomerUserId,
             NotificationTypeId = notifType.NotificationTypeId,
-            Message = $"Your rental #{id} status was updated from '{oldStatus}' to '{request.Status}'.",
+            Message = $"Your rental #{id} status was updated from '{oldStatus}' to '{normalizedStatus}'.",
             CreatedAt = DateTime.UtcNow
         });
         await _context.SaveChangesAsync();
@@ -267,6 +277,14 @@ public class StaffController : ControllerBase
         if (days < 1)
             return BadRequest(new { error = "End date must be after start date." });
 
+        var overlapping = await _context.Rentals.AnyAsync(r =>
+            r.ListingId == request.ListingId &&
+            r.Status != "cancelled" &&
+            r.StartDate < request.EndDate &&
+            r.EndDate > request.StartDate);
+        if (overlapping)
+            return Conflict(new { error = "This listing is already booked for the selected dates." });
+
         var email = request.CustomerEmail.Trim().ToLowerInvariant();
         var customerUser = await _context.Users.Include(u => u.Customer).FirstOrDefaultAsync(u => u.Email == email);
         if (customerUser == null)
@@ -275,11 +293,12 @@ public class StaffController : ControllerBase
             {
                 Email = email,
                 UserName = request.CustomerName.Trim(),
-                PasswordHash = Guid.NewGuid().ToString("N"),
                 LoginType = "User",
                 IsActive = true,
                 CreatedAt = DateTime.UtcNow
             };
+            customerUser.PasswordHash = new Microsoft.AspNetCore.Identity.PasswordHasher<User>()
+                .HashPassword(customerUser, Guid.NewGuid().ToString("N"));
             _context.Users.Add(customerUser);
             await _context.SaveChangesAsync();
 
@@ -349,11 +368,24 @@ public class StaffController : ControllerBase
 
 public class StaffAssistedBookingRequest
 {
+    [System.ComponentModel.DataAnnotations.Range(1, int.MaxValue)]
     public int ListingId { get; set; }
+
+    [System.ComponentModel.DataAnnotations.Required]
+    [System.ComponentModel.DataAnnotations.StringLength(100, MinimumLength = 2)]
     public string CustomerName { get; set; } = string.Empty;
+
+    [System.ComponentModel.DataAnnotations.Required]
+    [System.ComponentModel.DataAnnotations.EmailAddress]
+    [System.ComponentModel.DataAnnotations.StringLength(150)]
     public string CustomerEmail { get; set; } = string.Empty;
+
+    [System.ComponentModel.DataAnnotations.StringLength(30)]
     public string? CustomerPhone { get; set; }
+
     public DateOnly StartDate { get; set; }
     public DateOnly EndDate { get; set; }
+
+    [System.ComponentModel.DataAnnotations.StringLength(30)]
     public string? PaymentMethod { get; set; }
 }

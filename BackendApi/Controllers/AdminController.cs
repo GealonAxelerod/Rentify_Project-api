@@ -4,6 +4,7 @@ using Microsoft.EntityFrameworkCore;
 using Rentify_Project_api.Data;
 using Rentify_Project_api.DTO.Incoming;
 using Rentify_Project_api.DTO.Outcoming;
+using Rentify_Project_api.Models;
 using Rentify_Project_api.Services;
 
 namespace Rentify_Project_api.Controllers;
@@ -52,6 +53,8 @@ public class AdminController : ControllerBase
     public async Task<IActionResult> ReviewApplication(int id, [FromBody] ReviewStaffApplicationRequest request)
     {
         if (!ModelState.IsValid) return BadRequest(ModelState);
+        if (int.TryParse(User.FindFirst("sub")?.Value, out var adminUserId))
+            request.AdminUserId = adminUserId;
         var result = await _adminService.ReviewApplicationAsync(id, request);
         if (result.Message.Contains("not found"))
             return NotFound(result);
@@ -319,6 +322,16 @@ public class AdminController : ControllerBase
     [HttpGet("audit-logs")]
     public async Task<IActionResult> GetAuditLogs([FromQuery] int limit = 100)
     {
+        var adminUserId = int.TryParse(User.FindFirst("sub")?.Value, out var sub) ? sub : (int?)null;
+        _context.ActivityLogs.Add(new ActivityLog
+        {
+            UserId = adminUserId,
+            Action = "AdminViewAuditLogs",
+            EntityType = "ActivityLog",
+            OccurredAt = DateTime.UtcNow
+        });
+        await _context.SaveChangesAsync();
+
         var take = Math.Clamp(limit, 1, 500);
         var logs = await _context.ActivityLogs
             .Include(a => a.User)
@@ -343,6 +356,18 @@ public class AdminController : ControllerBase
     [HttpGet("reports/summary")]
     public async Task<IActionResult> GetReportsSummary([FromQuery] string? format = null)
     {
+        var adminUserId = int.TryParse(User.FindFirst("sub")?.Value, out var sub) ? sub : (int?)null;
+        _context.ActivityLogs.Add(new ActivityLog
+        {
+            UserId = adminUserId,
+            Action = string.Equals(format, "csv", StringComparison.OrdinalIgnoreCase)
+                ? "AdminExportReportsCsv"
+                : "AdminViewReportsSummary",
+            EntityType = "Report",
+            OccurredAt = DateTime.UtcNow
+        });
+        await _context.SaveChangesAsync();
+
         var rentals = await _context.Rentals
             .AsNoTracking()
             .Include(r => r.Payments)
@@ -355,7 +380,7 @@ public class AdminController : ControllerBase
             .OrderBy(x => x.Status)
             .ToList();
         var totalRevenue = rentals
-            .SelectMany(r => r.Payments)
+            .SelectMany(r => r.Payments ?? Enumerable.Empty<Payment>())
             .Where(p => p.Status != "refunded")
             .Sum(p => p.Amount);
         var avgDays = totalRentals > 0

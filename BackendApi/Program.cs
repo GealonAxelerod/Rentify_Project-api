@@ -87,18 +87,20 @@ builder.Services.AddRateLimiter(options =>
 
     options.AddFixedWindowLimiter("auth", limiter =>
     {
-        limiter.PermitLimit = 30;
-        limiter.Window = TimeSpan.FromMinutes(5);
+        limiter.PermitLimit = 5;
+        limiter.Window = TimeSpan.FromMinutes(15);
         limiter.QueueLimit = 0;
     });
 
     options.AddFixedWindowLimiter("otp", limiter =>
     {
-        limiter.PermitLimit = 30;
-        limiter.Window = TimeSpan.FromMinutes(5);
+        limiter.PermitLimit = 5;
+        limiter.Window = TimeSpan.FromMinutes(15);
         limiter.QueueLimit = 0;
     });
 });
+
+builder.Services.AddHealthChecks();
 
 builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen(options =>
@@ -175,11 +177,25 @@ using (var scope = app.Services.CreateScope())
     }
 }
 
+if (!app.Environment.IsDevelopment())
+{
+    app.UseHttpsRedirection();
+}
+
+app.Use(async (context, next) =>
+{
+    context.Response.Headers["X-Content-Type-Options"] = "nosniff";
+    context.Response.Headers["X-Frame-Options"] = "DENY";
+    context.Response.Headers["Referrer-Policy"] = "strict-origin-when-cross-origin";
+    await next();
+});
+
 app.UseStaticFiles();
 app.UseCors("Web");
 app.UseAuthentication();
 app.UseAuthorization();
 app.UseRateLimiter(); // must come after authentication so 401s aren't throttled
+app.MapHealthChecks("/health");
 app.MapControllers();
 
 app.Run();

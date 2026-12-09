@@ -88,7 +88,9 @@ public class AuthController : ControllerBase
     public async Task<ActionResult<StaffApplicationResponse>> ApplyForStaff([FromBody] StaffApplicationRequest request)
     {
         if (!ModelState.IsValid) return BadRequest(ModelState);
-        var response = await _authService.ApplyForStaffAsync(request);
+        if (!int.TryParse(User.FindFirst(JwtRegisteredClaimNames.Sub)?.Value, out var userId))
+            return Unauthorized();
+        var response = await _authService.ApplyForStaffAsync(userId, request);
         if (response.Message.Contains("not a registered customer") ||
             response.Message.Contains("limit reached"))
             return BadRequest(response);
@@ -221,21 +223,5 @@ public class AuthController : ControllerBase
         if (response.Message.Contains("not found", StringComparison.OrdinalIgnoreCase))
             return NotFound(response);
         return Ok(response);
-    }
-
-    // ── CSRF ────────────────────────────────────────────────────────────
-
-    /// <summary>
-    /// Issue a one-time CSRF token for state-changing admin/staff calls.
-    /// The frontend fetches this before every status PATCH and echoes the value
-    /// back in the "X-CSRF-TOKEN" header. (Server-side enforcement of that
-    /// header is a follow-up; for now the token proves the caller is
-    /// authenticated, mirroring the frontend mock's { token } contract.)
-    /// </summary>
-    [HttpGet("csrf")]
-    [Authorize]
-    public IActionResult Csrf()
-    {
-        return Ok(new { token = Guid.NewGuid().ToString() });
     }
 }

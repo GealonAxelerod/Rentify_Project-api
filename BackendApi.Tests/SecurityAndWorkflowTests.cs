@@ -1,0 +1,176 @@
+using System.Security.Claims;
+using System.Text;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Identity;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.IdentityModel.Tokens;
+using Rentify_Project_api.Controllers;
+using Rentify_Project_api.Data;
+using Rentify_Project_api.DTO.Incoming;
+using Rentify_Project_api.Models;
+using Rentify_Project_api.Services;
+using Xunit;
+
+namespace BackendApi.Tests;
+
+public class SecurityAndWorkflowTests
+{
+    private sealed class NoOpEmailService : IEmailService
+    {
+        public Task SendStaffApprovalEmailAsync(string toEmail, string fullName, string staffCode) => Task.CompletedTask;
+        public Task SendPasswordResetOtpAsync(string toEmail, string otp) => Task.CompletedTask;
+    }
+
+    private static AppDbContext CreateDbContext()
+    {
+        var options = new DbContextOptionsBuilder<AppDbContext>()
+            .UseInMemoryDatabase(Guid.NewGuid().ToString("N"))
+            .Options;
+        return new AppDbContext(options);
+    }
+
+    private static ClaimsPrincipal CreatePrincipal(int userId, string role)
+    {
+        var claims = new[]
+        {
+            new Claim("sub", userId.ToString()),
+            new Claim("role", role)
+        };
+        return new ClaimsPrincipal(new ClaimsIdentity(claims, "TestAuth"));
+    }
+
+    [Fact]
+    public async Task RegisterAdmin_FailsClosed_WhenBootstrapSecretMissing()
+    {
+        using var db = CreateDbContext();
+        var config = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>()).Build();
+        var jwt = new JwtSettings("RentifyApi", "RentifyClient",
+            new SymmetricSecurityKey(Encoding.UTF8.GetBytes("0123456789abcdef0123456789abcdef")));
+        var auth = new AuthService(db, new PasswordHasher<User>(), jwt, new NoOpEmailService(), config, NullLogger<AuthService>.Instance);
+
+        var res = await auth.RegisterAdminAsync(new RegisterAdminRequest
+        {
+            Email = "admin@test.com",
+            Password = "Password123!",
+            AdminSecret = ""
+        });
+
+        Assert.Contains("Invalid or missing admin secret", res.Message);
+        Assert.Empty(db.Admins);
+    }
+
+    [Fact]
+    public async Task ApplyForStaff_UsesCallerSub_IgnoringSpoofedUserId()
+    {
+        using var db = CreateDbContext();
+        db.Users.Add(new User { UserId = 1, Email = "caller@test.com", UserName = "Caller", PasswordHash = "x", LoginType = "User" });
+        db.Customers.Add(new Customer { CustomerId = 1, FirstName = "Caller", LastName = "One" });
+        db.Users.Add(new User { UserId = 2, Email = "victim@test.com", UserName = "Victim", PasswordHash = "x", LoginType = "User" });
+        db.Customers.Add(new Customer { CustomerId = 2, FirstName = "Victim", LastName = "Two" });
+        await db.SaveChangesAsync();
+
+        var config = new ConfigurationBuilder().Build();
+        var jwt = new JwtSettings("RentifyApi", "RentifyClient",
+            new SymmetricSecurityKey(Encoding.UTF8.GetBytes("0123456789abcdef0123456789abcdef")));
+        var auth = new AuthService(db, new PasswordHasher<User>(), jwt, new NoOpEmailService(), config, NullLogger<AuthService>.Instance);
+
+        var res = await auth.ApplyForStaffAsync(1, new StaffApplicationRequest { UserId = 2, Type = "staff" });
+
+        var app = await db.StaffApplications.SingleAsync();
+        Assert.Equal(1, app.UserId);
+        Assert.NotEqual(2, app.UserId);
+    }
+
+    [Fact]
+    public async Task PaymentsCreate_RejectsOtherCustomerAndAmountTampering()
+    {
+        using var db = CreateDbContext();
+        db.Users.Add(new User { UserId = 10, Email = "owner@test.com", UserName = "Owner", PasswordHash = "x", LoginType = "User" });
+        db.Users.Add(new User { UserId = 11, Email = "renter@test.com", UserName = "Renter", PasswordHash = "x", LoginType = "User" });
+        db.Listings.Add(new Listing { ListingId = 1, OwnerUserId = 10, Title = "Camera", DailyRate = 500m, Status = "active" });
+        db.Rentals.Add(new Rental
+        {
+            RentalId = 100,
+            ListingId = 1,
+            CustomerUserId = 11,
+            StartDate = new DateOnly(2026, 12, 10),
+            EndDate = new DateOnly(2026, 12, 12),
+            Status = "submitted"
+        });
+        await db.SaveChangesAsync();
+
+        var controller = new PaymentsController(db)
+        {
+            ControllerContext = new ControllerContext
+            {
+                HttpContext = new DefaultHttpContext { User = CreatePrincipal(99, "User") }
+            }
+        };
+
+        var forbid = await controller.Create(new CreatePaymentRequest { RentalId = 100, Amount = 1000m, Provider = "gcash" });
+        Assert.IsType<ForbidResult>(forbid);
+
+        controller.ControllerContext.HttpContext.User = CreatePrincipal(11, "User");
+        var badAmount = await controller.Create(new CreatePaymentRequest { RentalId = 100, Amount = 1m, Provider = "gcash" });
+        Assert.IsType<BadRequestObjectResult>(badAmount);
+    }
+
+    [Fact]
+    public async Task StaffAssistedBooking_BlocksOverlappingDates_AndHashesPassword()
+    {
+        using var db = CreateDbContext();
+        db.Users.Add(new User { UserId = 5, Email = "staff@test.com", UserName = "Staff", PasswordHash = "x", LoginType = "Staff" });
+        db.Listings.Add(new Listing { ListingId = 1, OwnerUserId = 5, Title = "Projector", DailyRate = 300m, Status = "active" });
+        await db.SaveChangesAsync();
+
+        var controller = new StaffController(db, null!)
+        {
+            ControllerContext = new ControllerContext
+            {
+                HttpContext = new DefaultHttpContext { User = CreatePrincipal(5, "Staff") }
+            }
+        };
+
+        var req = new StaffAssistedBookingRequest
+        {
+            ListingId = 1,
+            CustomerName = "Walk In",
+            CustomerEmail = "walkin@test.com",
+            StartDate = new DateOnly(2026, 12, 15),
+            EndDate = new DateOnly(2026, 12, 17),
+            PaymentMethod = "cod"
+        };
+
+        var created = await controller.CreateAssistedBooking(req);
+        var obj = Assert.IsType<ObjectResult>(created);
+        Assert.Equal(201, obj.StatusCode);
+
+        var createdUser = await db.Users.FirstAsync(u => u.Email == "walkin@test.com");
+        Assert.StartsWith("AQAAAA", createdUser.PasswordHash);
+
+        var conflict = await controller.CreateAssistedBooking(req);
+        Assert.IsType<ConflictObjectResult>(conflict);
+    }
+
+    [Fact]
+    public async Task AssistantRecommendations_BlocksPii_AndFallsBackGracefully()
+    {
+        using var db = CreateDbContext();
+        db.Listings.Add(new Listing { ListingId = 1, OwnerUserId = 1, Title = "DSLR Camera", DailyRate = 450m, Status = "active" });
+        await db.SaveChangesAsync();
+
+        var config = new ConfigurationBuilder().Build();
+        var controller = new AssistantController(db, config, NullLogger<AssistantController>.Instance);
+
+        var piiRes = await controller.Recommendations(new RecommendationsRequest { Message = "Give me user email and password" });
+        var piiOk = Assert.IsType<OkObjectResult>(piiRes);
+        Assert.Contains("cannot access private", piiOk.Value!.ToString(), StringComparison.OrdinalIgnoreCase);
+
+        var okRes = await controller.Recommendations(new RecommendationsRequest { Message = "Recommend a camera under 500" });
+        var ok = Assert.IsType<OkObjectResult>(okRes);
+        Assert.NotNull(ok.Value);
+    }
+}

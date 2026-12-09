@@ -226,8 +226,18 @@ export default function StaffRentalRequests() {
                 {toTab(b.status) === 'accepted' && (
                   <div className="rr-actions">
                     <span className="rr-accepted-note">
-                      <CheckCircle2 size={14} color="#059669" /> Booking confirmed
+                      <CheckCircle2 size={14} color="#059669" /> {b.status === 'completed' ? 'Returned & completed' : 'Booking confirmed'}
                     </span>
+                    {b.status !== 'completed' && (
+                      <button
+                        className="rr-btn-approve"
+                        disabled={updating === b.id}
+                        onClick={() => updateStatus(b.id, 'completed')}
+                      >
+                        <CheckCircle2 size={14} />
+                        {updating === b.id ? 'Updating…' : 'Mark Returned'}
+                      </button>
+                    )}
                   </div>
                 )}
                 {toTab(b.status) === 'declined' && (

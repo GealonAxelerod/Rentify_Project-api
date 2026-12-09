@@ -50,6 +50,10 @@ export default function TwoFactorAuth() {
               </div>
               {/* Toggle */}
               <button
+                type="button"
+                role="switch"
+                aria-checked={enabled}
+                aria-label="Toggle two-factor authentication"
                 onClick={() => setEnabled(!enabled)}
                 style={{
                   width: 52, height: 30, borderRadius: 15, position: 'relative',

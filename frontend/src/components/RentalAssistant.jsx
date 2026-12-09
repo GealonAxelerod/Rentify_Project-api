@@ -158,7 +158,7 @@ export default function RentalAssistant() {
             onPointerUp={handlePanelPointerUp}
             onPointerCancel={handlePanelPointerCancel}
           >
-            <div><strong>Rental helper</strong><span>Recommendations from current listings</span></div>
+            <div><strong>AI Rental Assistant</strong><span>AI-powered recommendations from current listings</span></div>
             <button type="button" onClick={() => setIsOpen(false)} aria-label="Close rental helper"><X size={19} /></button>
           </header>
           <div className="assistant-messages" aria-live="polite">
@@ -187,7 +187,7 @@ export default function RentalAssistant() {
             />
             <button type="submit" aria-label="Send message" disabled={isLoading || !message.trim()}><Send size={17} /></button>
           </form>
-          <p className="assistant-disclaimer">{isDemoMode ? 'Demo mode: recommendations use sample listings in your browser.' : 'Your message may be sent to the configured chatbot API. Don\'t include sensitive information.'}</p>
+          <p className="assistant-disclaimer">{isDemoMode ? 'Demo mode: AI recommendations use sample listings in your browser.' : 'AI-generated responses from current listings. Does not make final booking decisions. Don\'t include sensitive information.'}</p>
         </section>
       )}
       <button

@@ -83,15 +83,13 @@ export default function AdminStaffApplications() {
     setUpdating(application.id)
     setError('')
     try {
-      const csrf = await apiFetch('/api/auth/csrf')
-      const { token } = await csrf.json()
       const res = await apiFetch(`/api/admin/staff-applications/${encodeURIComponent(application.id)}/review`, {
         method: 'PUT',
-        headers: { 'Content-Type': 'application/json', 'X-CSRF-TOKEN': token },
+        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ Decision: decision, AdminUserId: admin.id }),
       })
       if (!res.ok) throw new Error(await getApiErrorMessage(res, 'Unable to update this application'))
-      const data = await res.json()
+      await res.json()
       await loadApplications()
       if (decision === 'approved') {
         setApprovedApplication({ email: application.email, name: application.name })

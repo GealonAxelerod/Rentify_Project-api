@@ -197,6 +197,12 @@ public class RentalsController : ControllerBase
     }
 
     /// <summary>
+    private static readonly HashSet<string> AllowedRentalStatuses = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "submitted", "under_review", "ready", "active", "completed", "cancelled"
+    };
+
+    /// <summary>
     /// Update rental status.
     /// PUT /api/rentals/{id}/status — canonical.
     /// PATCH /api/admin/bookings/{id}/status — alias used by the admin UI.
@@ -207,6 +213,11 @@ public class RentalsController : ControllerBase
     [HttpPatch("/api/admin/bookings/{id}/status")]
     public async Task<IActionResult> UpdateStatus(int id, [FromBody] UpdateStatusRequest request)
     {
+        if (!ModelState.IsValid) return BadRequest(ModelState);
+        var normalizedStatus = (request.Status ?? string.Empty).Trim().ToLowerInvariant();
+        if (!AllowedRentalStatuses.Contains(normalizedStatus))
+            return BadRequest(new { error = $"Invalid status '{request.Status}'. Allowed: submitted, under_review, ready, active, completed, cancelled." });
+
         var rental = await _context.Rentals.FindAsync(id);
         if (rental == null) return NotFound();
 
@@ -214,25 +225,25 @@ public class RentalsController : ControllerBase
         // (this action is the only writer of Rental.Status).
         var oldStatus = rental.Status;
         var changedBy = int.TryParse(User.FindFirst("sub")?.Value, out var sub) ? sub : (int?)null;
-        rental.Status = request.Status;
+        rental.Status = normalizedStatus;
         _context.RentalStatusHistories.Add(new RentalStatusHistory
         {
             RentalId = id,
             OldStatus = oldStatus,
-            NewStatus = request.Status,
+            NewStatus = normalizedStatus,
             ChangedBy = changedBy,
             ChangedAt = DateTime.UtcNow
         });
         _context.ActivityLogs.Add(new ActivityLog
         {
             UserId = changedBy,
-            Action = $"RentalStatusChanged:{request.Status}",
+            Action = $"RentalStatusChanged:{normalizedStatus}",
             EntityType = "Rental",
             EntityId = id,
             OccurredAt = DateTime.UtcNow
         });
         await NotifyCustomerAsync(rental.CustomerUserId, "BookingStatus",
-            $"Your rental #{id} status was updated from '{oldStatus}' to '{request.Status}'.",
+            $"Your rental #{id} status was updated from '{oldStatus}' to '{normalizedStatus}'.",
             "Rental status updated");
         await _context.SaveChangesAsync();
 
@@ -358,6 +369,9 @@ public class RentalsController : ControllerBase
         var payment = rental.Payments?.FirstOrDefault();
         if (payment == null)
             return BadRequest(new { error = "No payment found for this rental to attach a refund to" });
+
+        if (request.Amount <= 0 || request.Amount > payment.Amount)
+            return BadRequest(new { error = $"Refund amount must be between 0.01 and {payment.Amount:F2}." });
 
         var refund = new Refund
         {

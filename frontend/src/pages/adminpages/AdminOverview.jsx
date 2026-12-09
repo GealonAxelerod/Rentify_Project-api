@@ -38,11 +38,6 @@ function today() {
   })
 }
 
-function formatDate(dateStr) {
-  if (!dateStr) return ''
-  return new Date(dateStr).toLocaleDateString('en-PH', { month: 'short', day: 'numeric', year: 'numeric' })
-}
-
 /* ─── CSV Export Helpers ────────────────────────────────────── */
 function escapeCsvField(field) {
   if (field === null || field === undefined) return ''
@@ -69,54 +64,6 @@ function downloadCsv(csvContent, filename) {
   link.click()
   document.body.removeChild(link)
   URL.revokeObjectURL(url)
-}
-
-/* ─── Analytics Helpers ─────────────────────────────────────── */
-function parseDateRange(dateStr) {
-  const parts = dateStr.split('–').map((s) => s.trim())
-  if (parts.length !== 2) return { start: null, end: null }
-  const start = new Date(parts[0])
-  const end = new Date(parts[1])
-  return { start: isNaN(start.getTime()) ? null : start, end: isNaN(end.getTime()) ? null : end }
-}
-
-function computeRequestsPerWeek(requests) {
-  if (!requests.length) return 0
-  let earliest = null
-  let latest = null
-  requests.forEach((r) => {
-    const { start, end } = parseDateRange(r.date)
-    if (start && (!earliest || start < earliest)) earliest = start
-    if (end && (!latest || end > latest)) latest = end
-  })
-  if (!earliest || !latest) return Math.round(requests.length / 4)
-  const diffWeeks = Math.max(1, (latest - earliest) / (7 * 24 * 60 * 60 * 1000))
-  return Math.round((requests.length / diffWeeks) * 10) / 10
-}
-
-function computeAvgProcessingTime(requests) {
-  const pending = requests.filter((r) => r.status === 'pending' || r.status === 'submitted' || r.status === 'under_review')
-  const processed = requests.filter((r) => r.status !== 'pending' && r.status !== 'submitted' && r.status !== 'under_review')
-  if (!processed.length && !pending.length) return '—'
-  function parseTimeAgo(ta) {
-    const m = ta.match(/(\d+)\s*([mhd])/)
-    if (!m) return 60
-    const val = parseInt(m[1], 10)
-    const unit = m[2]
-    if (unit === 'm') return val
-    if (unit === 'h') return val * 60
-    if (unit === 'd') return val * 60 * 24
-    return 60
-  }
-  const pendingMins = pending.reduce((sum, r) => sum + parseTimeAgo(r.timeAgo || '1h'), 0)
-  const processedMins = processed.length * 120
-  const totalMins = pendingMins + processedMins
-  const totalCount = pending.length + processed.length
-  const avgMins = Math.round(totalMins / totalCount)
-  if (avgMins < 60) return `${avgMins} min`
-  const hrs = Math.floor(avgMins / 60)
-  const mins = avgMins % 60
-  return mins ? `${hrs}h ${mins}m` : `${hrs}h`
 }
 
 function BarChart({ data }) {

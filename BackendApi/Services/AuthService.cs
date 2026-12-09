@@ -304,24 +304,18 @@ public class AuthService : IAuthService
 
     public async Task<RegisterResponse> RegisterAdminAsync(RegisterAdminRequest request)
     {
-        // Require the bootstrap secret when it is configured.
-        // If "AdminBootstrap:Secret" is absent from configuration, log a warning and
-        // allow the call — that is the demo bootstrap path, but it must be explicit.
         var expectedSecret = _config["AdminBootstrap:Secret"];
-        if (!string.IsNullOrEmpty(expectedSecret))
+        if (string.IsNullOrEmpty(expectedSecret))
         {
-            // Timing-safe comparison to avoid leaking which position matched
-            if (!FixedTimeEquals(request.AdminSecret, expectedSecret))
-            {
-                _logger.LogWarning("Rejected admin bootstrap registration from {Email}: bad AdminSecret.", request.Email);
-                return new RegisterResponse { Message = "Invalid or missing admin secret." };
-            }
+            _logger.LogWarning("Rejected admin bootstrap registration from {Email}: AdminBootstrap:Secret is not configured.", request.Email);
+            return new RegisterResponse { Message = "Invalid or missing admin secret." };
         }
-        else
+
+        // Timing-safe comparison to avoid leaking which position matched
+        if (!FixedTimeEquals(request.AdminSecret, expectedSecret))
         {
-            _logger.LogWarning(
-                "AdminBootstrap:Secret is not configured — admin bootstrap registration accepted without a secret. " +
-                "Set it in appsettings to lock down the first-admin flow.");
+            _logger.LogWarning("Rejected admin bootstrap registration from {Email}: bad AdminSecret.", request.Email);
+            return new RegisterResponse { Message = "Invalid or missing admin secret." };
         }
 
         if (await _context.Admins.AnyAsync())
@@ -400,14 +394,14 @@ public class AuthService : IAuthService
         return new RegisterResponse { Message = "Application submitted. Pending admin approval." };
     }
 
-    public async Task<StaffApplicationResponse> ApplyForStaffAsync(StaffApplicationRequest request)
+    public async Task<StaffApplicationResponse> ApplyForStaffAsync(int callerUserId, StaffApplicationRequest request)
     {
-        var customer = await _context.Customers.FirstOrDefaultAsync(c => c.CustomerId == request.UserId);
+        var customer = await _context.Customers.FirstOrDefaultAsync(c => c.CustomerId == callerUserId);
         if (customer == null)
             return new StaffApplicationResponse { Message = "User is not a registered customer." };
 
         int activeCount = await _context.StaffApplications
-            .CountAsync(a => a.UserId == request.UserId
+            .CountAsync(a => a.UserId == callerUserId
                           && (a.Status == "pending" || a.Status == "approved"));
 
         if (activeCount >= StaffApplicationLimit)
@@ -418,7 +412,7 @@ public class AuthService : IAuthService
 
         var application = new StaffApplication
         {
-            UserId = request.UserId,
+            UserId = callerUserId,
             ListingId = request.ListingId,
             Type = request.Type,
             Status = "pending"

@@ -232,6 +232,26 @@ export function AppProvider({ children }) {
       .catch(() => { /* network error — keep whatever is already in state */ });
   }, [user?.id, user?.role]);
 
+  // Fetch the logged-in user's in-app notifications from the real backend.
+  useEffect(() => {
+    if (isDemoMode || !user?.id) return;
+    apiFetch('/api/Notifications')
+      .then(async response => {
+        if (!response.ok) return;
+        const rows = await response.json();
+        if (!Array.isArray(rows)) return;
+        setNotifications(rows.map(n => ({
+          id: n.notificationId ?? n.id,
+          type: n.typeName ?? n.type ?? 'system',
+          title: n.title || 'Notification',
+          message: n.message || '',
+          read: Boolean(n.isRead ?? n.read),
+          createdAt: n.createdAt,
+        })));
+      })
+      .catch(() => { /* silent */ });
+  }, [user?.id]);
+
   useEffect(() => {
     apiFetch('/api/listings')
       .then(async response => {

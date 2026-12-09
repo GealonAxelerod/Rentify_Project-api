@@ -1,6 +1,5 @@
 import { useState, useEffect, useCallback, useMemo } from 'react'
 import PropTypes from 'prop-types'
-import { useNavigate } from 'react-router-dom'
 import {
   TrendingUp,
   Users,
@@ -139,8 +138,6 @@ KpiCard.propTypes = {
 
 // ─── Main Component ───────────────────────────────────────────
 export default function AdminAnalytics() {
-  const navigate = useNavigate()
-
   const [stats, setStats]           = useState(null)
   const [monthly, setMonthly]       = useState([])
   const [revCat, setRevCat]         = useState([])

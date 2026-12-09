@@ -1,0 +1,16 @@
+# Integration Traceability Matrix
+
+Maps CTU Integrated Final Project requirements across **UI (HCI)**, **API (System Architecture)**, **Database (DBMS)**, and **Verification Tests**.
+
+| # | Requirement | Backend Endpoint(s) | Database Table(s) | Frontend UI / Route | Verification |
+| :- | :--- | :--- | :--- | :--- | :--- |
+| 1 | User Authentication & Password Reset | `POST /api/Auth/register`, `/login`, `/logout`, `/forgot-password`, `/verify-reset-code`, `/reset-password` | `Users`, `Customers`, `PasswordResetOtps`, `ActivityLogs` | `/login`, `/register`, `/forgot-password`, `/verify-reset-code`, `/reset-password` | `SecurityAndWorkflowTests` + manual flow |
+| 2 | Role-Based Access Control (Customer, Staff, Admin) | `[Authorize("AdminOnly")]`, `[Authorize("AdminOrStaff")]`, `[Authorize("UserOrAdmin")]` | `Users`, `Admins`, `StaffMembers`, `StaffApplications` | `App.jsx`, `AdminLayout.jsx`, `StaffLayout.jsx` | `SecurityAndWorkflowTests.ApplyForStaff_*` & `PaymentsCreate_*` |
+| 3 | Core Rental CRUD & Overlap Prevention | `POST /api/rentals`, `GET /api/rentals/my`, `POST /api/rentals/{id}/cancel` | `Rentals`, `Payments`, `RentalCancellations` | `/reserve/:id`, `/checkout`, `/my-rentals` | `rentalRequest.test.js` + `StaffAssistedBooking_BlocksOverlappingDates` |
+| 4 | 5-Step Workflow & Visible Status History | `PUT /api/rentals/{id}/status`, `PATCH /api/staff/bookings/{id}/status`, `GET /api/rentals/{id}/status-history` | `Rentals`, `RentalStatusHistories` | `MyRentals.jsx` (Status Modal), `StaffRentalRequests.jsx` | Verified status allowlist + timestamped history UI |
+| 5 | In-App & Email Notifications | `GET /api/Notifications`, `PATCH /api/Notifications/{id}/read`, `EmailService` | `Notifications`, `NotificationTypes` | `Notifications.jsx`, `AdminNotifications.jsx`, `AppContext.jsx` | Verified on status change & staff approval |
+| 6 | Staff Dashboard (Queue, Search, Approve, Return) | `GET /api/staff/bookings`, `PATCH /api/staff/bookings/{id}/status`, `GET/POST /api/staff/listings` | `Rentals`, `Listings`, `ListingApprovals` | `/staff/rental-requests`, `/staff/bookings`, `/staff/listings` | `StaffRentalRequests.jsx` Approve & Mark Returned |
+| 7 | Inclusive Access Mode & Manual Fallback | `POST /api/staff/assisted-booking` (`Channel = "kiosk"`) | `Rentals`, `Users`, `Customers`, `Payments` | `/staff/assisted-booking` (`StaffAssistedBooking.jsx`), `docs/MANUAL_FALLBACK.md` | `StaffAssistedBooking_BlocksOverlappingDates_AndHashesPassword` |
+| 8 | Emerging Tech: AI Assistant & QR Verification | `POST /api/assistant/recommendations`, `GET /api/staff/verify-tracking/{trackingNumber}` | `Listings`, `Categories`, `Rentals` | `RentalAssistant.jsx` (AI badge + disclosure), `BookingConfirmation.jsx` (`QRCodeCanvas`) | `AssistantRecommendations_BlocksPii_AndFallsBackGracefully` |
+| 9 | Audit Log (Logins, Changes, Record Access) | `GET /api/Admin/audit-logs` | `ActivityLogs` | `AdminOverview.jsx`, `AdminController.cs` | `ActivityLogs` written on auth, mutations, exports & audit views |
+| 10 | Summary Reports & CSV/JSON Export | `GET /api/Admin/reports/summary`, `?format=csv`, `POST /api/user/export` | `Rentals`, `Payments`, `Users` | `/admin/reports` (`Reports.jsx`), `DownloadData.jsx`, `AdminEarnings.jsx` | CSV & JSON export verified |

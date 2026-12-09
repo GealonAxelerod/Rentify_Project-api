@@ -81,6 +81,9 @@ export default function DownloadData() {
             return (
               <button
                 key={ds.id}
+                type="button"
+                role="checkbox"
+                aria-checked={on}
                 onClick={() => toggle(ds.id)}
                 style={{
                   width: '100%', display: 'flex', alignItems: 'center', gap: 12,

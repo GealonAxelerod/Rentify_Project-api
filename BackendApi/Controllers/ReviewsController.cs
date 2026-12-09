@@ -20,8 +20,18 @@ public class ReviewsController : ControllerBase
     public async Task<IActionResult> GetAll()
     {
         var reviews = await _context.Reviews
+            .AsNoTracking()
             .Include(r => r.Reviewer)
-            .Include(r => r.RentalPayment)
+            .Select(r => new
+            {
+                r.ReviewId,
+                r.RentalPaymentId,
+                r.Rating,
+                r.ReviewerId,
+                ReviewerName = r.Reviewer != null ? r.Reviewer.UserName : "Renter",
+                r.Status,
+                r.CreatedAt
+            })
             .ToListAsync();
         return Ok(reviews);
     }
@@ -31,9 +41,20 @@ public class ReviewsController : ControllerBase
     public async Task<IActionResult> GetById(int id)
     {
         var review = await _context.Reviews
+            .AsNoTracking()
             .Include(r => r.Reviewer)
-            .Include(r => r.RentalPayment)
-            .FirstOrDefaultAsync(r => r.ReviewId == id);
+            .Where(r => r.ReviewId == id)
+            .Select(r => new
+            {
+                r.ReviewId,
+                r.RentalPaymentId,
+                r.Rating,
+                r.ReviewerId,
+                ReviewerName = r.Reviewer != null ? r.Reviewer.UserName : "Renter",
+                r.Status,
+                r.CreatedAt
+            })
+            .FirstOrDefaultAsync();
         return review == null ? NotFound() : Ok(review);
     }
 

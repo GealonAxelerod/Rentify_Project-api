@@ -6,6 +6,7 @@ import { useApp } from './contexts/AppContext'
 import BottomNav from './components/BottomNav'
 import RentifyLogo from './components/RentifyLogo'
 import ErrorBoundary from './components/ErrorBoundary'
+import SessionTimeoutBanner from './components/SessionTimeoutBanner'
 import LoadingScreen from './components/LoadingScreen'
 import Landing from './pages/customerpages/Landing'
 import RentalAssistant from './components/RentalAssistant'
@@ -31,6 +32,7 @@ const StaffLayout = lazy(() => import('./components/StaffLayout'))
 const StaffOverview = lazy(() => import('./pages/staffpages/StaffOverview'))
 const StaffMessages = lazy(() => import('./pages/staffpages/StaffMessages'))
 const StaffProfile = lazy(() => import('./pages/staffpages/StaffProfile'))
+const StaffAssistedBooking = lazy(() => import('./pages/staffpages/StaffAssistedBooking'))
 const ActiveTracking = lazy(() => import('./pages/staffpages/ActiveTracking'))
 const CategoriesSearch = lazy(() => import('./pages/staffpages/CategoriesSearch'))
 const StaffRentalRequests = lazy(() => import('./pages/staffpages/StaffRentalRequests'))
@@ -364,6 +366,7 @@ function GetLayout({ children }) {
       )}
       {!PUBLIC_ROUTES.includes(pathname) && <BottomNav />}
       {!PUBLIC_ROUTES.includes(pathname) && <RentalAssistant />}
+      <SessionTimeoutBanner />
     </div>
   )
 }
@@ -453,6 +456,7 @@ export default function App() {
         <Route path="/staff" element={<StaffLayout />}>
           <Route index element={<StaffOverview />} />
           <Route path="rental-requests" element={<StaffRentalRequests />} />
+          <Route path="assisted-booking" element={<StaffAssistedBooking />} />
           <Route path="bookings" element={<StaffBookings />} />
           <Route path="active-tracking" element={<ActiveTracking />} />
           <Route path="listings" element={<StaffListings />} />

@@ -5,7 +5,7 @@ namespace Rentify_Project_api.DTO.Outcoming;
 /// </summary>
 public class AdminOverviewStatsDto
 {
-    public int TotalEarnings { get; set; } // in pesos
+    public decimal TotalEarnings { get; set; } // in pesos
     public int ActiveRentals { get; set; }
     public int ListedItems { get; set; }
     public int PendingRequests { get; set; }
@@ -19,7 +19,7 @@ public class AdminOverviewStatsDto
 public class RevenueByCategoryDto
 {
     public string Category { get; set; } = string.Empty;
-    public int Revenue { get; set; }
+    public decimal Revenue { get; set; }
 }
 
 /// <summary>
@@ -38,7 +38,7 @@ public class AdminActivityDto
 /// </summary>
 public class AdminEarningsDto
 {
-    public int TotalEarnings { get; set; }
+    public decimal TotalEarnings { get; set; }
     public int ActiveRentals { get; set; }
     public int CompletedRentals { get; set; }
     public int CancelledRentals { get; set; }
@@ -49,5 +49,5 @@ public class AdminEarningsDto
 public class MonthlyEarningsDto
 {
     public string Month { get; set; } = string.Empty;
-    public int Revenue { get; set; }
+    public decimal Revenue { get; set; }
 }

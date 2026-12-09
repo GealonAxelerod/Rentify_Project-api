@@ -131,6 +131,16 @@ public class UserController : ControllerBase
         foreach (var name in request.Datasets.Distinct())
             datasets[name] = await BuildDatasetAsync(userId, name);
 
+        _context.ActivityLogs.Add(new ActivityLog
+        {
+            UserId = userId,
+            Action = "UserExportData",
+            EntityType = "User",
+            EntityId = userId,
+            OccurredAt = DateTime.UtcNow
+        });
+        await _context.SaveChangesAsync();
+
         var payload = new
         {
             exportedAt = DateTime.UtcNow,

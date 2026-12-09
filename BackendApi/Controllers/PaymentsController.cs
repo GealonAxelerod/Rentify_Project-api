@@ -56,6 +56,30 @@ public class PaymentsController : ControllerBase
     [HttpPost]
     public async Task<IActionResult> Create([FromBody] CreatePaymentRequest request)
     {
+        if (!ModelState.IsValid) return BadRequest(ModelState);
+        if (!int.TryParse(User.FindFirst("sub")?.Value, out var callerId))
+            return Unauthorized();
+
+        var rental = await _context.Rentals
+            .Include(r => r.Listing)
+            .FirstOrDefaultAsync(r => r.RentalId == request.RentalId);
+        if (rental == null)
+            return NotFound(new { error = "Rental not found." });
+
+        if (!User.IsInRole("Admin") && rental.CustomerUserId != callerId)
+            return Forbid();
+
+        if (request.Amount <= 0)
+            return BadRequest(new { error = "Payment amount must be greater than zero." });
+
+        if (rental.Listing != null)
+        {
+            var days = Math.Max(1, (rental.EndDate.ToDateTime(TimeOnly.MinValue) - rental.StartDate.ToDateTime(TimeOnly.MinValue)).Days);
+            var expectedTotal = days * rental.Listing.DailyRate;
+            if (request.Amount != expectedTotal)
+                return BadRequest(new { error = $"Payment amount must match the rental total ({expectedTotal:F2})." });
+        }
+
         var payment = new Payment
         {
             RentalId = request.RentalId,

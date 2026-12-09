@@ -225,7 +225,6 @@ public class ListingsController : ControllerBase
             Owner = new ListingOwnerResponse
             {
                 UserId = listing.OwnerUserId,
-                Email = listing.Owner?.Email,
                 UserName = listing.Owner?.UserName,
                 DisplayName = ownerDisplayName,
             },
@@ -366,16 +365,33 @@ public class ListingsController : ControllerBase
         if (files == null || files.Count == 0)
             return BadRequest(new { error = "No files provided." });
 
-        var allowed = new[] { "image/jpeg", "image/png", "image/webp", "image/gif" };
+        const long maxFileBytes = 5 * 1024 * 1024; // 5 MB
+        var allowedContentTypes = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            "image/jpeg", "image/png", "image/webp", "image/gif"
+        };
+        var allowedExtensions = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            ".jpg", ".jpeg", ".png", ".webp", ".gif"
+        };
         var entities = new List<ListingImage>();
 
         foreach (var file in files)
         {
-            if (!allowed.Contains(file.ContentType.ToLowerInvariant()))
+            if (file.Length <= 0 || file.Length > maxFileBytes)
+                return BadRequest(new { error = $"File '{file.FileName}' must be between 1 byte and 5 MB." });
+
+            if (!allowedContentTypes.Contains(file.ContentType))
                 return BadRequest(new { error = $"File '{file.FileName}' has an unsupported type. Allowed: jpeg, png, webp, gif." });
 
             var ext = Path.GetExtension(file.FileName);
-            var filename = $"{Guid.NewGuid()}{ext}";
+            if (string.IsNullOrEmpty(ext) || !allowedExtensions.Contains(ext))
+                return BadRequest(new { error = $"File '{file.FileName}' has an unsupported extension." });
+
+            if (!await HasValidImageSignatureAsync(file))
+                return BadRequest(new { error = $"File '{file.FileName}' content does not match a valid image header." });
+
+            var filename = $"{Guid.NewGuid()}{ext.ToLowerInvariant()}";
             var webRoot = _env.WebRootPath ?? Path.Combine(_env.ContentRootPath, "wwwroot");
             var folder = Path.Combine(webRoot, "uploads", "listings");
             Directory.CreateDirectory(folder);
@@ -407,5 +423,25 @@ public class ListingsController : ControllerBase
             .ToList();
 
         return CreatedAtAction(nameof(GetById), new { id }, saved);
+    }
+
+    private static async Task<bool> HasValidImageSignatureAsync(IFormFile file)
+    {
+        var header = new byte[12];
+        await using var stream = file.OpenReadStream();
+        var read = await stream.ReadAsync(header.AsMemory(0, header.Length));
+        if (read < 4) return false;
+
+        // JPEG: FF D8 FF
+        if (header[0] == 0xFF && header[1] == 0xD8 && header[2] == 0xFF) return true;
+        // PNG: 89 50 4E 47
+        if (header[0] == 0x89 && header[1] == 0x50 && header[2] == 0x4E && header[3] == 0x47) return true;
+        // GIF: 47 49 46 38
+        if (header[0] == 0x47 && header[1] == 0x49 && header[2] == 0x46 && header[3] == 0x38) return true;
+        // WEBP: RIFF....WEBP
+        if (read >= 12 && header[0] == 0x52 && header[1] == 0x49 && header[2] == 0x46 && header[3] == 0x46 &&
+            header[8] == 0x57 && header[9] == 0x45 && header[10] == 0x42 && header[11] == 0x50) return true;
+
+        return false;
     }
 }

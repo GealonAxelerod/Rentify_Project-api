@@ -40,6 +40,8 @@ export default function MyRentals() {
   const [receiptRental, setReceiptRental] = useState(null);
   const [receiptCopied, setReceiptCopied] = useState(false);
   const [statusModalRental, setStatusModalRental] = useState(null);
+  const [statusHistory, setStatusHistory] = useState([]);
+  const [statusHistoryLoading, setStatusHistoryLoading] = useState(false);
   const [extendRentalId, setExtendRentalId] = useState(null);
   const [reviewModalRental, setReviewModalRental] = useState(null);
   const [reviewRating, setReviewRating] = useState(0);
@@ -81,6 +83,27 @@ export default function MyRentals() {
         }),
     ]
     : rentals.filter(rental => rental.status === activeTab);
+
+  useEffect(() => {
+    let active = true;
+    if (!statusModalRental?.id || statusModalRental.isExtensionRequest) {
+      setStatusHistory([]);
+      return () => { active = false; };
+    }
+    setStatusHistoryLoading(true);
+    apiFetch(`/api/rentals/${encodeURIComponent(statusModalRental.id)}/status-history`)
+      .then(async res => (res.ok ? res.json() : []))
+      .then(rows => {
+        if (active) setStatusHistory(Array.isArray(rows) ? rows : []);
+      })
+      .catch(() => {
+        if (active) setStatusHistory([]);
+      })
+      .finally(() => {
+        if (active) setStatusHistoryLoading(false);
+      });
+    return () => { active = false; };
+  }, [statusModalRental?.id, statusModalRental?.isExtensionRequest]);
 
   useEffect(() => {
     if (location.state?.activeRentalTab) setActiveTab(location.state.activeRentalTab);
@@ -1006,6 +1029,31 @@ export default function MyRentals() {
                     })}
                   </div>
                 </div>
+
+                {/* Timestamped Status History */}
+                {!extensionRequest && (
+                  <div style={{ border: '1px solid var(--line-2)', borderRadius: 12, padding: '12px 14px', marginBottom: 16 }}>
+                    <p style={{ fontSize: 12, fontWeight: 700, color: 'var(--ink-1)', marginBottom: 8 }}>Status history</p>
+                    {statusHistoryLoading ? (
+                      <p style={{ fontSize: 12, color: 'var(--ink-4)' }}>Loading history…</p>
+                    ) : statusHistory.length === 0 ? (
+                      <p style={{ fontSize: 12, color: 'var(--ink-4)' }}>No recorded transitions yet.</p>
+                    ) : (
+                      <div style={{ display: 'grid', gap: 6 }}>
+                        {statusHistory.map((h, i) => (
+                          <div key={h.historyId ?? i} style={{ fontSize: 11, color: 'var(--ink-3)', display: 'flex', justifyContent: 'space-between', gap: 8 }}>
+                            <span style={{ textTransform: 'capitalize' }}>
+                              {h.oldStatus ? `${h.oldStatus.replace(/_/g, ' ')} → ` : ''}{String(h.newStatus || '').replace(/_/g, ' ')}
+                            </span>
+                            <span style={{ color: 'var(--ink-4)' }}>
+                              {h.changedAt ? new Date(h.changedAt).toLocaleString('en-PH', { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }) : ''}
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                )}
 
                 <div style={{
                   display: 'flex', gap: 10, alignItems: 'flex-start',

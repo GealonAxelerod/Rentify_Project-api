@@ -593,11 +593,11 @@ public class AdminService : IAdminService
         var reviews = await _context.Reviews
             .Include(r => r.Reviewer)
             .Include(r => r.Rental)
-                .ThenInclude(ren => ren.Listing)
-                    .ThenInclude(l => l.Owner)
+                .ThenInclude(ren => ren!.Listing)
+                    .ThenInclude(l => l!.Owner)
             .Include(r => r.Rental)
-                .ThenInclude(ren => ren.Customer)
-                    .ThenInclude(c => c.User)
+                .ThenInclude(ren => ren!.Customer)
+                    .ThenInclude(c => c!.User)
             .Include(r => r.Photos)
             .OrderByDescending(r => r.CreatedAt)
             .ToListAsync();
@@ -613,10 +613,10 @@ public class AdminService : IAdminService
         var review = await _context.Reviews
             .Include(r => r.Reviewer)
             .Include(r => r.Rental)
-                .ThenInclude(ren => ren.Listing)
+                .ThenInclude(ren => ren!.Listing)
             .Include(r => r.Rental)
-                .ThenInclude(ren => ren.Customer)
-                    .ThenInclude(c => c.User)
+                .ThenInclude(ren => ren!.Customer)
+                    .ThenInclude(c => c!.User)
             .FirstOrDefaultAsync(r => r.ReviewId == reviewId);
 
         if (review == null) return null;
@@ -674,7 +674,7 @@ public class AdminService : IAdminService
         // Total earnings from completed payments
         var totalEarnings = await _context.Payments
             .Where(p => p.Status == "completed")
-            .SumAsync(p => (int?)p.Amount) ?? 0;
+            .SumAsync(p => (decimal?)p.Amount) ?? 0m;
 
         // Active rentals (status = active or under_review or ready)
         var activeStatuses = new[] { "active", "under_review", "ready" };
@@ -752,7 +752,7 @@ public class AdminService : IAdminService
             .Select(g => new RevenueByCategoryDto
             {
                 Category = g.Key,
-                Revenue = (int)g.Sum(p => p.Amount)
+                Revenue = g.Sum(p => p.Amount)
             })
             .OrderByDescending(x => x.Revenue)
             .ToList();
@@ -817,7 +817,7 @@ public class AdminService : IAdminService
 
         // Recent reviews
         var recentReviews = await _context.Reviews
-            .Include(r => r.Rental).ThenInclude(r => r.Listing)
+            .Include(r => r.Rental).ThenInclude(r => r!.Listing)
             .Include(r => r.Reviewer)
             .OrderByDescending(r => r.CreatedAt)
             .Take(3)

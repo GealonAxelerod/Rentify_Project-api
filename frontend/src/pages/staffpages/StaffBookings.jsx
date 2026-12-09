@@ -1,7 +1,7 @@
 import { useState, useEffect, useCallback } from 'react'
 import { apiFetch } from '../../lib/api'
 import { getApiErrorMessage } from '../../lib/apiErrors'
-import { RefreshCw } from 'lucide-react'
+import { RefreshCw, X } from 'lucide-react'
 
 function formatDate(dateStr) {
   if (!dateStr) return ''
@@ -37,6 +37,7 @@ export default function StaffBookings() {
   const [loading, setLoading]   = useState(true)
   const [error, setError]       = useState('')
   const [search, setSearch]     = useState('')
+  const [selectedBooking, setSelectedBooking] = useState(null)
 
   const fetchBookings = useCallback(async () => {
     setLoading(true)
@@ -117,13 +118,32 @@ export default function StaffBookings() {
                       {statusLabel(b.status)}
                     </span>
                   </td>
-                  <td><button className="textbtn">Details</button></td>
+                  <td><button type="button" className="textbtn" onClick={() => setSelectedBooking(b)}>Details</button></td>
                 </tr>
               ))}
             </tbody>
           </table>
         )}
       </div>
+
+      {selectedBooking && (
+        <div className="modal-backdrop" role="dialog" aria-modal="true" aria-label="Booking details" onClick={() => setSelectedBooking(null)}>
+          <div className="table-card" style={{ padding: 24, maxWidth: 440, width: '90%', margin: '10vh auto' }} onClick={e => e.stopPropagation()}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 14 }}>
+              <h2 style={{ fontSize: 18, fontWeight: 700 }}>Booking BK{String(selectedBooking.id).padStart(3, '0')}</h2>
+              <button type="button" className="textbtn" onClick={() => setSelectedBooking(null)} aria-label="Close booking details"><X size={18} /></button>
+            </div>
+            <div style={{ display: 'grid', gap: 8, fontSize: 13 }}>
+              <p><strong>Renter:</strong> {selectedBooking.renterName} ({selectedBooking.renterEmail || 'N/A'})</p>
+              <p><strong>Item:</strong> {selectedBooking.itemTitle}</p>
+              <p><strong>Dates:</strong> {formatDate(selectedBooking.startDate)} – {formatDate(selectedBooking.endDate)}</p>
+              <p><strong>Status:</strong> {statusLabel(selectedBooking.status)}</p>
+              <p><strong>Payment:</strong> {selectedBooking.paymentMethod?.toUpperCase() || 'N/A'} · ₱{Number(selectedBooking.total || 0).toFixed(2)}</p>
+              {selectedBooking.trackingNumber && <p><strong>Tracking Ref:</strong> {selectedBooking.trackingNumber}</p>}
+            </div>
+          </div>
+        </div>
+      )}
     </section>
   )
 }

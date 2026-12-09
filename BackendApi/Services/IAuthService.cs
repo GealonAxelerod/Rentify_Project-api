@@ -21,7 +21,7 @@ public interface IAuthService
     Task<RegisterResponse> RegisterAdminAsync(RegisterAdminRequest request);
 
     // ── Staff application ────────────────────────────────────────────────
-    Task<StaffApplicationResponse> ApplyForStaffAsync(StaffApplicationRequest request);
+    Task<StaffApplicationResponse> ApplyForStaffAsync(int callerUserId, StaffApplicationRequest request);
     Task<RegisterResponse> RegisterStaffAsync(RegisterStaffRequest request);
 
     // ── Password reset ───────────────────────────────────────────────────

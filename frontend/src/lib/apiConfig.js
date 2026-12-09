@@ -11,8 +11,6 @@
 // switch the app back to mock data. The mock code in lib/api.js remains in
 // the file but is unreachable from the browser.
 
-const env = (import.meta.env || {})
-
 export function resolveApiConfig(overrides = {}) {
   // `overrides` lets tests / SSR inject env values; it only feeds the base URL.
   const source = { ...(import.meta.env || {}), ...overrides }

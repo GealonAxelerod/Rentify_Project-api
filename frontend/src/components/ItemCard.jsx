@@ -62,7 +62,7 @@ export default function ItemCard({ item }) {
           <span>{item.distance || item.location}</span>
         </div>
         <div className="item-card-features" aria-label={`Features of ${item.title}`}>
-          {visibleFeatures.map((feature, index) => (
+          {visibleFeatures.map((feature) => (
             <button
               key={feature}
               type="button"

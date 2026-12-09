@@ -8,6 +8,7 @@ import {
   Package,
   Tag,
   MessageSquare,
+  UserPlus,
   LogOut,
   Menu,
   X,
@@ -24,9 +25,10 @@ const NAV_SECTIONS = [
   {
     label: 'Workspace',
     items: [
-      { to: '/staff',                 label: 'Overview',        Icon: LayoutDashboard, end: true },
-      { to: '/staff/rental-requests', label: 'Rental Requests', Icon: ClipboardList },
-      { to: '/staff/bookings',        label: 'Bookings',        Icon: CalendarCheck },
+      { to: '/staff',                  label: 'Overview',        Icon: LayoutDashboard, end: true },
+      { to: '/staff/rental-requests',  label: 'Rental Requests', Icon: ClipboardList },
+      { to: '/staff/assisted-booking', label: 'Kiosk Booking',   Icon: UserPlus },
+      { to: '/staff/bookings',         label: 'Bookings',        Icon: CalendarCheck },
       { to: '/staff/active-tracking', label: 'Active Tracking', Icon: MapPin },
     ],
   },

@@ -192,7 +192,7 @@ export default function AdminRentalRequests() {
   }
 
   const filtered = useMemo(() => bookings.filter(b => {
-    if (toTab(b.status) !== activeTab) return false
+    if (activeTab !== 'all' && toTab(b.status) !== activeTab) return false
     const q = search.toLowerCase()
     return !q ||
       b.renterName?.toLowerCase().includes(q) ||
@@ -201,6 +201,7 @@ export default function AdminRentalRequests() {
   }), [bookings, activeTab, search])
 
   const counts = {
+    all:      bookings.length,
     pending:  bookings.filter(b => toTab(b.status) === 'pending').length,
     accepted: bookings.filter(b => toTab(b.status) === 'accepted').length,
     declined: bookings.filter(b => toTab(b.status) === 'declined').length,
@@ -264,6 +265,7 @@ export default function AdminRentalRequests() {
         {/* Tabs */}
         <div className="rr-tabs-bar">
           {[
+            { key: 'all',      label: 'All',      color: 'blue'   },
             { key: 'pending',  label: 'Pending',  color: 'orange' },
             { key: 'accepted', label: 'Accepted', color: 'green'  },
             { key: 'declined', label: 'Declined', color: 'red'    },
@@ -289,7 +291,7 @@ export default function AdminRentalRequests() {
             {filtered.length === 0 ? (
               <div className="rr-empty">
                 <CheckCircle2 size={36} color="#CBD5E1" />
-                <p>No {activeTab} requests</p>
+                <p>{activeTab === 'all' ? 'No rental requests' : `No ${activeTab} requests`}</p>
               </div>
             ) : filtered.map(b => (
               <div key={b.id} className="rr-request-card">

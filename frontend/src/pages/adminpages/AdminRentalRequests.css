@@ -221,6 +221,7 @@
   display: grid;
   place-items: center;
 }
+.rr-tc-blue   { background: #DBEAFE; color: #1D4ED8; }
 .rr-tc-orange { background: #FEF3C7; color: #B45309; }
 .rr-tc-green  { background: #D1FAE5; color: #065F46; }
 .rr-tc-red    { background: #FEE2E2; color: #DC2626; }
@@ -731,6 +732,7 @@
   .rr-sc-total    .rr-sc-icon { background: var(--accent); box-shadow: 0 4px 10px var(--accent-shadow); }
 
   /* Tab counts */
+  .rr-tc-blue   { background: #1E3A5F; color: #93C5FD; }
   .rr-tc-orange { background: #3D2B00; color: #FDE68A; }
   .rr-tc-green  { background: #052E16; color: #A7F3D0; }
   .rr-tc-red    { background: #3D0A0A; color: #FCA5A5; }

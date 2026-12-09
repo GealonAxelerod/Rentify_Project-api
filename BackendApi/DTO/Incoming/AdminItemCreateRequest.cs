@@ -30,4 +30,7 @@ public class AdminItemCreateRequest
 
     /// <summary>Up to 4 display features, echoed back on the create response.</summary>
     public List<string>? Features { get; set; }
+
+    /// <summary>Optional category ID to assign to the listing.</summary>
+    public int? CategoryId { get; set; }
 }

@@ -46,10 +46,27 @@ export default function StaffListings() {
   const [updating, setUpdating]   = useState(false)
   const [updateError, setUpdateError] = useState('')
   const [showAddModal, setShowAddModal] = useState(false)
-  const [addForm, setAddForm]     = useState({ title: '', owner: '', price: '', pricePeriod: '/day', isFeatured: false, isActive: true, features: ['', '', '', ''] })
+  const [categoriesList, setCategoriesList] = useState([])
+  const [addForm, setAddForm]     = useState({ title: '', owner: '', price: '', pricePeriod: '/day', categoryId: '', isFeatured: false, isActive: true, features: ['', '', '', ''] })
   const [addImages, setAddImages] = useState([])   // File[] selected by the user
   const [adding, setAdding]       = useState(false)
   const [addError, setAddError]   = useState('')
+
+  const fetchCategories = useCallback(async () => {
+    try {
+      const res = await apiFetch('/api/categories')
+      if (!res.ok) return
+      const data = await res.json()
+      if (Array.isArray(data)) {
+        setCategoriesList(data.map(c => ({
+          id: c.categoryId ?? c.id,
+          name: c.categoryName ?? c.name ?? '',
+        })).filter(c => c.id != null && c.name))
+      }
+    } catch {
+      // non-fatal
+    }
+  }, [])
 
   const fetchListings = useCallback(async () => {
     setLoading(true)
@@ -68,7 +85,10 @@ export default function StaffListings() {
     }
   }, [])
 
-  useEffect(() => { fetchListings() }, [fetchListings])
+  useEffect(() => {
+    fetchListings()
+    fetchCategories()
+  }, [fetchListings, fetchCategories])
 
   const filtered = rows.filter(item => {
     const q = search.toLowerCase()
@@ -122,6 +142,7 @@ export default function StaffListings() {
           owner: addForm.owner.trim(),
           price: addForm.price.trim() || '0',
           pricePeriod: addForm.pricePeriod.trim() || '/day',
+          categoryId: addForm.categoryId ? Number(addForm.categoryId) : null,
           isFeatured: addForm.isFeatured,
           isActive: addForm.isActive,
           features: features.length ? features : undefined,
@@ -153,6 +174,8 @@ export default function StaffListings() {
         owner: created.owner,
         price: created.price,
         pricePeriod: created.pricePeriod,
+        categoryId: created.categoryId ?? null,
+        categoryName: created.categoryName ?? null,
         isActive: created.isActive ?? true,
         isFeatured: created.isFeatured ?? false,
         status: deriveStatus(created),
@@ -162,7 +185,7 @@ export default function StaffListings() {
       if (refreshItems) refreshItems()
       broadcastListingsSync()
       setShowAddModal(false)
-      setAddForm({ title: '', owner: '', price: '', pricePeriod: '/day', isFeatured: false, isActive: true, features: ['', '', '', ''] })
+      setAddForm({ title: '', owner: '', price: '', pricePeriod: '/day', categoryId: '', isFeatured: false, isActive: true, features: ['', '', '', ''] })
       setAddImages([])
     } catch (err) {
       setAddError(err.message || 'Failed to create listing')
@@ -185,7 +208,7 @@ export default function StaffListings() {
           <RefreshCw size={14} /> Refresh
         </button>
         <button
-          onClick={() => { setShowAddModal(true); setAddForm({ title: '', owner: '', price: '', pricePeriod: '/day', isFeatured: false, isActive: true, features: ['', '', '', ''] }); setAddImages([]); setAddError('') }}
+          onClick={() => { setShowAddModal(true); setAddForm({ title: '', owner: '', price: '', pricePeriod: '/day', categoryId: '', isFeatured: false, isActive: true, features: ['', '', '', ''] }); setAddImages([]); setAddError('') }}
           style={{ display: 'flex', alignItems: 'center', gap: 6, padding: '8px 14px', borderRadius: 8, border: 'none', background: 'var(--accent, #2563eb)', color: '#fff', cursor: 'pointer', fontSize: 13, fontWeight: 600 }}
         >
           <Plus size={14} /> Add Listing
@@ -217,6 +240,19 @@ export default function StaffListings() {
                   placeholder="e.g. Juan dela Cruz"
                   style={{ width: '100%', padding: '8px 10px', borderRadius: 6, border: '1.5px solid var(--border)', background: 'var(--surface)', color: 'var(--ink-1)', fontSize: 13, boxSizing: 'border-box' }}
                 />
+              </div>
+              <div style={{ marginBottom: 12 }}>
+                <label style={{ display: 'block', fontSize: 13, color: 'var(--ink-2)', marginBottom: 4 }}>Category</label>
+                <select
+                  value={addForm.categoryId}
+                  onChange={e => setAddForm(f => ({ ...f, categoryId: e.target.value }))}
+                  style={{ width: '100%', padding: '8px 10px', borderRadius: 6, border: '1.5px solid var(--border)', background: 'var(--surface)', color: 'var(--ink-1)', fontSize: 13, boxSizing: 'border-box' }}
+                >
+                  <option value="">Auto-detect / Uncategorized</option>
+                  {categoriesList.map(cat => (
+                    <option key={cat.id} value={cat.id}>{cat.name}</option>
+                  ))}
+                </select>
               </div>
               <div style={{ display: 'flex', gap: 10, marginBottom: 12 }}>
                 <div style={{ flex: 1 }}>
@@ -314,6 +350,7 @@ export default function StaffListings() {
             <h2>Review Listing</h2>
             <p><strong>ID:</strong> {selected.id}</p>
             <p><strong>Item:</strong> {selected.title}</p>
+            <p><strong>Category:</strong> {selected.categoryName || 'Uncategorized'}</p>
             <p><strong>Owner:</strong> {selected.owner}</p>
             <p><strong>Price:</strong> {selected.pricePeriod || `₱${selected.price ?? 0}/day`}</p>
             <p><strong>Status:</strong> <span className={`status ${statusClass(selected.status)}`}>{statusLabel(selected.status)}</span></p>
@@ -382,6 +419,7 @@ export default function StaffListings() {
                 <th>Image</th>
                 <th>ID</th>
                 <th>Item</th>
+                <th>Category</th>
                 <th>Owner</th>
                 <th>Price</th>
                 <th>Status</th>
@@ -391,7 +429,7 @@ export default function StaffListings() {
             <tbody>
               {filtered.length === 0 ? (
                 <tr>
-                  <td colSpan={7} style={{ textAlign: 'center', padding: 25, color: 'var(--ink-3)' }}>
+                  <td colSpan={8} style={{ textAlign: 'center', padding: 25, color: 'var(--ink-3)' }}>
                     No listings found.
                   </td>
                 </tr>
@@ -406,6 +444,7 @@ export default function StaffListings() {
                   </td>
                   <td>{item.id}</td>
                   <td>{item.title}</td>
+                  <td>{item.categoryName || 'Uncategorized'}</td>
                   <td>{item.owner}</td>
                   <td>{item.pricePeriod || `₱${item.price ?? 0}/day`}</td>
                   <td>

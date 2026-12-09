@@ -37,6 +37,12 @@ public class AdminItemDto
 
     /// <summary>Convenience: first image url, or null when none uploaded.</summary>
     public string? ImageUrl { get; set; }
+
+    /// <summary>Assigned or resolved category ID, if any.</summary>
+    public int? CategoryId { get; set; }
+
+    /// <summary>Assigned or resolved category name, if any.</summary>
+    public string? CategoryName { get; set; }
 }
 
 public class AdminItemImage

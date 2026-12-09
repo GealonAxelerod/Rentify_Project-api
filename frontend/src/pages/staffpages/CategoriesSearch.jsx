@@ -71,6 +71,20 @@ export default function CategoriesSearch() {
 
   useEffect(() => {
     loadCategories()
+
+    const handleFocus = () => loadCategories()
+    window.addEventListener('focus', handleFocus)
+
+    let listChannel = null
+    if (typeof BroadcastChannel !== 'undefined') {
+      listChannel = new BroadcastChannel('rentify_listings_sync')
+      listChannel.onmessage = () => loadCategories()
+    }
+
+    return () => {
+      window.removeEventListener('focus', handleFocus)
+      if (listChannel) listChannel.close()
+    }
   }, [loadCategories])
 
   const syncCustomerCategories = () => {

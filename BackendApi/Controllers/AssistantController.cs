@@ -6,6 +6,7 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using Rentify_Project_api.Data;
 using Rentify_Project_api.DTO.Incoming;
+using Rentify_Project_api.Services;
 
 namespace Rentify_Project_api.Controllers;
 
@@ -91,11 +92,20 @@ public class AssistantController : ControllerBase
             .Where(l => l.Status == "approved" || l.Status == "active")
             .ToListAsync();
 
-        var categories = await _context.Categories
+        var allCategories = await _context.Categories
             .AsNoTracking()
-            .Select(c => c.CategoryName)
-            .Where(n => n != null && n != "")
             .ToListAsync();
+
+        foreach (var listing in listings)
+        {
+            if (listing.Category == null)
+                listing.Category = CategoryMatcher.ResolveCategory(listing, allCategories);
+        }
+
+        var categories = allCategories
+            .Select(c => c.CategoryName)
+            .Where(n => !string.IsNullOrEmpty(n))
+            .ToList();
 
         var rentalCounts = await _context.Rentals
             .AsNoTracking()

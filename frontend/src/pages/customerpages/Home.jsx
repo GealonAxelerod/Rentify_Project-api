@@ -28,20 +28,22 @@ export default function Home() {
   const hour = new Date().getHours();
   const greeting = hour < 12 ? 'Good morning' : hour < 18 ? 'Good afternoon' : 'Good evening';
   const filtered = activeCat === 'all' ? items : items.filter(i => i.category === activeCat);
-  const featured = items.filter(i => i.featured);
+  const featured = filtered.filter(i => i.featured);
   const nearbyItems = activeCat === 'all' ? filtered.filter(item => !item.featured) : filtered;
+  const searchUrl = activeCat === 'all' ? '/search' : `/search?category=${encodeURIComponent(activeCat)}`;
 
-  // Most rented: rank items by how often they appear in the customer's rental history
+  // Most rented: rank items by how often they appear in the customer's rental history,
+  // scoped to the currently selected category.
   const rentalCounts = {};
   rentals.forEach(r => {
     const title = r.item || (r.itemId ? (items.find(i => i.id === r.itemId) || {}).title : null);
     if (title) rentalCounts[title] = (rentalCounts[title] || 0) + 1;
   });
-  const mostRented = items
+  const mostRented = filtered
     .filter(i => rentalCounts[i.title] > 0)
     .sort((a, b) => rentalCounts[b.title] - rentalCounts[a.title])
     .slice(0, 6);
-  const popularItems = mostRented.length ? mostRented : featured.length ? featured : items.slice(0, 6);
+  const popularItems = mostRented.length ? mostRented : featured.length ? featured : filtered.slice(0, 6);
   const isFromHistory = mostRented.length > 0;
 
   return (
@@ -76,8 +78,14 @@ export default function Home() {
       </div>
 
       <MarketplaceHero
-        items={items}
-        onSearch={query => navigate(query ? `/search?q=${encodeURIComponent(query)}` : '/search')}
+        items={filtered.length ? filtered : items}
+        onSearch={query => {
+          const params = new URLSearchParams();
+          if (query) params.set('q', query);
+          if (activeCat !== 'all') params.set('category', activeCat);
+          const qs = params.toString();
+          navigate(qs ? `/search?${qs}` : '/search');
+        }}
       />
 
       <div className="home-category-strip" role="group" aria-label="Rental categories">
@@ -106,7 +114,7 @@ export default function Home() {
         <section className="home-section">
           <div className="home-section-heading">
             <h2>Featured Items</h2>
-            <button onClick={() => navigate('/search')}>Browse all <span aria-hidden="true">→</span></button>
+            <button onClick={() => navigate(searchUrl)}>Browse all <span aria-hidden="true">→</span></button>
           </div>
           <div className="rental-grid home-featured-grid">
             {featured.map(item => (
@@ -119,11 +127,15 @@ export default function Home() {
       <section className="home-section">
         <div className="home-section-heading">
           <h2>New to List</h2>
-          <button onClick={() => navigate('/search')}>See all <span aria-hidden="true">→</span></button>
+          <button onClick={() => navigate(searchUrl)}>See all <span aria-hidden="true">→</span></button>
         </div>
-        <div className="rental-grid">
-          {nearbyItems.slice(0, 6).map(item => <ItemCard key={item.id} item={item} />)}
-        </div>
+        {nearbyItems.length === 0 ? (
+          <p className="home-section-description">No items listed in this category yet.</p>
+        ) : (
+          <div className="rental-grid">
+            {nearbyItems.slice(0, 6).map(item => <ItemCard key={item.id} item={item} />)}
+          </div>
+        )}
       </section>
 
       <section className="home-section home-most-rented">
@@ -132,26 +144,30 @@ export default function Home() {
             <h2>Most rented</h2>
             {isFromHistory && <TrendingUp size={15} color="var(--accent)" />}
           </div>
-          <button onClick={() => navigate('/search')}>See all <span aria-hidden="true">→</span></button>
+          <button onClick={() => navigate(searchUrl)}>See all <span aria-hidden="true">→</span></button>
         </div>
         <p className="home-section-description">
           {isFromHistory ? 'Items customers rent the most' : 'Popular picks right now'}
         </p>
-        <div className="home-popular-list">
-          {popularItems.map((item, idx) => (
-            <button key={item.id} className="home-popular-item" onClick={() => navigate(`/item/${item.id}`)}>
-              <span className={`home-popular-rank${idx === 0 ? ' first' : ''}`}>{idx + 1}</span>
-              <img src={item.image} alt="" />
-              <div className="home-popular-copy">
-                <span>{item.title}</span>
-                <small>
-                  {isFromHistory ? `${rentalCounts[item.title]} rental${rentalCounts[item.title] === 1 ? '' : 's'}` : `₱${item.price}/day`}
-                </small>
-              </div>
-              <span className="home-popular-price">₱{item.price}<small>/day</small></span>
-            </button>
-          ))}
-        </div>
+        {popularItems.length === 0 ? (
+          <p className="home-section-description">No rentals in this category yet.</p>
+        ) : (
+          <div className="home-popular-list">
+            {popularItems.map((item, idx) => (
+              <button key={item.id} className="home-popular-item" onClick={() => navigate(`/item/${item.id}`)}>
+                <span className={`home-popular-rank${idx === 0 ? ' first' : ''}`}>{idx + 1}</span>
+                <img src={item.image} alt="" />
+                <div className="home-popular-copy">
+                  <span>{item.title}</span>
+                  <small>
+                    {isFromHistory ? `${rentalCounts[item.title]} rental${rentalCounts[item.title] === 1 ? '' : 's'}` : `₱${item.price}/day`}
+                  </small>
+                </div>
+                <span className="home-popular-price">₱{item.price}<small>/day</small></span>
+              </button>
+            ))}
+          </div>
+        )}
       </section>
     </div>
   );

@@ -4,6 +4,7 @@ using Microsoft.EntityFrameworkCore;
 using Rentify_Project_api.Data;
 using Rentify_Project_api.DTO.Incoming;
 using Rentify_Project_api.Models;
+using Rentify_Project_api.Services;
 
 namespace Rentify_Project_api.Controllers;
 
@@ -21,16 +22,33 @@ public class CategoriesController : ControllerBase
     {
         var categories = await _context.Categories
             .AsNoTracking()
-            .Select(c => new
-            {
-                c.CategoryId,
-                c.CategoryName,
-                c.Description,
-                c.UserId,
-                ItemCount = _context.Listings.Count(l => l.CategoryId == c.CategoryId && l.Status != "rejected")
-            })
             .ToListAsync();
-        return Ok(categories);
+
+        var activeListings = await _context.Listings
+            .AsNoTracking()
+            .Where(l => l.Status != "rejected")
+            .ToListAsync();
+
+        var countsByCategoryId = new Dictionary<int, int>();
+        foreach (var listing in activeListings)
+        {
+            var resolvedId = CategoryMatcher.ResolveCategoryId(listing, categories);
+            if (resolvedId != null)
+            {
+                countsByCategoryId[resolvedId.Value] = countsByCategoryId.GetValueOrDefault(resolvedId.Value) + 1;
+            }
+        }
+
+        var result = categories.Select(c => new
+        {
+            c.CategoryId,
+            c.CategoryName,
+            c.Description,
+            c.UserId,
+            ItemCount = countsByCategoryId.GetValueOrDefault(c.CategoryId)
+        }).ToList();
+
+        return Ok(result);
     }
 
     /// <summary>Get a category by ID.</summary>

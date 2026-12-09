@@ -18,6 +18,7 @@
   display: flex;
   flex-direction: column;
   gap: 10px;
+  padding: 14px 16px 18px;
 }
 
 .sm-thread {
@@ -39,8 +40,9 @@
 }
 
 .sm-thread-active {
-  border-color: var(--accent, #1769D2);
-  box-shadow: 0 0 0 3px var(--accent-soft, rgba(23, 105, 210, 0.14));
+  border-color: var(--accent, #2563EB);
+  background: var(--accent-softer, #EDF4FF);
+  box-shadow: 0 0 0 3px var(--accent-soft, rgba(37, 99, 235, 0.16));
 }
 
 .sm-thread-top {
@@ -116,28 +118,30 @@
 
 .sm-convo-header {
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   justify-content: space-between;
   gap: 16px;
-  padding-bottom: 14px;
-  border-bottom: 1px solid var(--line-1, #E5EBF4);
+  padding: 18px 22px;
+  background: linear-gradient(180deg, #F0F6FF 0%, #E7F0FF 100%);
+  border-bottom: 1px solid var(--border-light, #D4E4FC);
 }
 
 .sm-convo-subject {
   font-size: 17px;
   font-weight: 700;
-  color: var(--ink-1, #12345A);
+  color: var(--ink-1, #0F2744);
 }
 
 .sm-convo-meta {
   font-size: 12px;
-  color: var(--ink-4, #8496AD);
+  color: var(--ink-3, #475E7B);
   margin-top: 3px;
 }
 
 .sm-convo-actions {
   display: flex;
   gap: 8px;
+  flex-shrink: 0;
 }
 
 /* Message bubbles */
@@ -146,7 +150,7 @@
   display: flex;
   flex-direction: column;
   gap: 14px;
-  padding: 18px 2px;
+  padding: 20px 22px;
   overflow-y: auto;
   max-height: 46vh;
 }
@@ -209,9 +213,10 @@
 .sm-reply {
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  padding-top: 4px;
-  border-top: 1px solid var(--line-1, #E5EBF4);
+  gap: 10px;
+  padding: 14px 22px 18px;
+  border-top: 1px solid var(--border-light, #D4E4FC);
+  background: var(--surface, #fff);
 }
 
 .sm-reply textarea {
@@ -249,7 +254,7 @@
   display: flex;
   align-items: center;
   gap: 8px;
-  margin-top: 14px;
+  margin: 14px 22px 18px;
   padding: 11px 13px;
   border: 1px solid rgba(16, 185, 129, 0.35);
   border-radius: var(--radius-md, 12px);
@@ -298,6 +303,16 @@
 }
 
 /* ── Dark theme ── */
+[data-theme="dark"] .sm-convo-header {
+  background: var(--surface-2, #101B30);
+  border-bottom-color: var(--border-light, #1A2740);
+}
+
+[data-theme="dark"] .sm-reply {
+  background: var(--surface-1, #16233B);
+  border-top-color: var(--border-light, #1A2740);
+}
+
 [data-theme="dark"] .sm-thread {
   background: var(--surface-1, #16233B);
   border-color: var(--line-2, #24344F);

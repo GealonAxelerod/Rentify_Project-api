@@ -5,6 +5,7 @@ using Rentify_Project_api.Data;
 using Rentify_Project_api.DTO.Incoming;
 using Rentify_Project_api.DTO.Outcoming;
 using Rentify_Project_api.Models;
+using Rentify_Project_api.Services;
 
 namespace Rentify_Project_api.Controllers;
 
@@ -35,6 +36,10 @@ public class ListingsController : ControllerBase
             .Include(l => l.Category)
             .Include(l => l.Owner)
             .Include(l => l.Images)
+            .ToListAsync();
+
+        var allCategories = await _context.Categories
+            .AsNoTracking()
             .ToListAsync();
 
         // Published-review stats are computed against a flat snapshot and
@@ -119,10 +124,12 @@ public class ListingsController : ControllerBase
             try
             {
                 reviewStats.TryGetValue(listing.ListingId, out var stats);
+                var resolvedCategory = listing.Category ?? CategoryMatcher.ResolveCategory(listing, allCategories);
                 return BuildListingResponse(
                     listing,
                     ownerDisplayNames.TryGetValue(listing.OwnerUserId, out var ownerName) ? ownerName : listing.Owner.Email,
-                    stats);
+                    stats,
+                    resolvedCategory);
             }
             catch
             {
@@ -179,7 +186,8 @@ public class ListingsController : ControllerBase
     private static ListingResponse BuildListingResponse(
         Listing listing,
         string ownerDisplayName,
-        ReviewStatsGroup? stats)
+        ReviewStatsGroup? stats,
+        Category? resolvedCategory = null)
     {
         var images = (listing.Images ?? new List<ListingImage>())
             .OrderBy(i => i.UploadedAt)
@@ -207,6 +215,8 @@ public class ListingsController : ControllerBase
             }
         }
 
+        var category = resolvedCategory ?? listing.Category;
+
         return new ListingResponse
         {
             ListingId = listing.ListingId,
@@ -216,11 +226,11 @@ public class ListingsController : ControllerBase
             Type = listing.Type,
             Status = listing.Status,
             CreatedAt = listing.CreatedAt,
-            Category = listing.Category == null ? null : new ListingCategoryResponse
+            Category = category == null ? null : new ListingCategoryResponse
             {
-                CategoryId = listing.Category.CategoryId,
-                CategoryName = listing.Category.CategoryName,
-                Description = listing.Category.Description,
+                CategoryId = category.CategoryId,
+                CategoryName = category.CategoryName,
+                Description = category.Description,
             },
             Owner = new ListingOwnerResponse
             {

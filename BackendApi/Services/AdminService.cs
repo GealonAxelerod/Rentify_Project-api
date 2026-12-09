@@ -529,10 +529,15 @@ public class AdminService : IAdminService
     public async Task<IEnumerable<AdminItemDto>> GetAdminItemsAsync()
     {
         var listings = await _context.Listings
+            .Include(l => l.Category)
             .Include(l => l.Owner)
             .Include(l => l.Images)
             .Include(l => l.Approvals)
             .OrderByDescending(l => l.CreatedAt)
+            .ToListAsync();
+
+        var categories = await _context.Categories
+            .AsNoTracking()
             .ToListAsync();
 
         // Latest approval decision per listing, in memory — cheap at dashboard scale.
@@ -548,7 +553,11 @@ public class AdminService : IAdminService
                 latestApproval[l.ListingId] = newest.Decision.ToLowerInvariant();
         }
 
-        return listings.Select(l => MapAdminItem(l, latestApproval.GetValueOrDefault(l.ListingId))).ToList();
+        return listings.Select(l =>
+        {
+            var resolvedCat = CategoryMatcher.ResolveCategory(l, categories);
+            return MapAdminItem(l, latestApproval.GetValueOrDefault(l.ListingId), resolvedCat);
+        }).ToList();
     }
 
     /// <summary>
@@ -568,10 +577,18 @@ public class AdminService : IAdminService
         // it as Pending until an approval row is added elsewhere.
         var status = request.IsFeatured == true ? "approved" : "pending";
 
+        var categories = await _context.Categories
+            .AsNoTracking()
+            .ToListAsync();
+        var matchedCategory = request.CategoryId.HasValue
+            ? categories.FirstOrDefault(c => c.CategoryId == request.CategoryId.Value)
+            : CategoryMatcher.MatchByText(request.Title, categories);
+
         var listing = new Listing
         {
             Title = request.Title,
             OwnerUserId = owner.UserId,
+            CategoryId = request.CategoryId ?? matchedCategory?.CategoryId,
             DailyRate = ParseDailyRate(request.Price),
             Status = status,
             CreatedAt = DateTime.UtcNow
@@ -580,7 +597,7 @@ public class AdminService : IAdminService
         _context.Listings.Add(listing);
         await _context.SaveChangesAsync();
 
-        var dto = MapAdminItem(listing, status);
+        var dto = MapAdminItem(listing, status, matchedCategory);
         dto.Features = request.Features?.Where(f => !string.IsNullOrWhiteSpace(f))
             .Select(f => f.Trim()).Take(4).ToList();
         return dto;
@@ -630,7 +647,7 @@ public class AdminService : IAdminService
         return decimal.TryParse(digits, out var rate) ? rate : 0;
     }
 
-    private static AdminItemDto MapAdminItem(Listing l, string? decision)
+    private static AdminItemDto MapAdminItem(Listing l, string? decision, Category? resolvedCategory = null)
     {
         // Frontend row-state contract:
         //   !isActive            -> "Rejected"
@@ -654,6 +671,8 @@ public class AdminService : IAdminService
             .Select(i => new AdminItemImage { ImageUrl = i.ImageUrl })
             .ToList();
 
+        var cat = resolvedCategory ?? l.Category;
+
         return new AdminItemDto
         {
             Id = l.ListingId,
@@ -664,8 +683,11 @@ public class AdminService : IAdminService
             IsActive = isActive,
             IsFeatured = isFeatured,
             Status = status,
+            Features = null,
             Images = images,
-            ImageUrl = images?.FirstOrDefault()?.ImageUrl
+            ImageUrl = images?.FirstOrDefault()?.ImageUrl,
+            CategoryId = cat?.CategoryId ?? l.CategoryId,
+            CategoryName = cat?.CategoryName,
         };
     }
 

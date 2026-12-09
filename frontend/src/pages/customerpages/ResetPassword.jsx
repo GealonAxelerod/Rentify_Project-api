@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Eye, EyeOff, LockKeyhole } from 'lucide-react'
-import { Link } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
 import AuthLayout from '../../components/AuthLayout'
 import { apiFetch } from '../../lib/api'
 import { getApiErrorMessage } from '../../lib/apiErrors'
@@ -15,6 +15,7 @@ function readResetSession() {
 }
 
 export default function ResetPassword() {
+  const navigate = useNavigate()
   const [session] = useState(readResetSession)
   const [newPassword, setNewPassword] = useState('')
   const [confirmPassword, setConfirmPassword] = useState('')
@@ -37,7 +38,7 @@ export default function ResetPassword() {
     event.preventDefault()
     setError('')
     setMessage('')
-    if (!session) return
+    if (!session || passwordMismatch) return
     setIsSubmitting(true)
     try {
       const response = await apiFetch('/api/auth/reset-password', {
@@ -52,9 +53,17 @@ export default function ResetPassword() {
       })
       if (!response.ok) throw new Error(await getApiErrorMessage(response, 'Unable to reset your password.'))
       const data = await response.json().catch(() => ({}))
-      setMessage(data.message)
+      const statusMessage = data.message || 'Password reset successfully. You can now log in.'
+      try {
+        sessionStorage.removeItem('rentify_reset_session')
+      } catch { /* storage unavailable */ }
+      setMessage(statusMessage)
       setNewPassword('')
       setConfirmPassword('')
+      navigate('/login', {
+        replace: true,
+        state: { message: statusMessage, email: session.email },
+      })
     } catch (requestError) {
       setError(requestError.message || 'Unable to reset your password. Please try again.')
     } finally {
@@ -123,7 +132,7 @@ export default function ResetPassword() {
             <Link to="/login">Sign in</Link>
           </div>
         )}
-        <button className="auth-submit" type="submit" disabled={isSubmitting || !session || inputDisabled}>
+        <button className="auth-submit" type="submit" disabled={isSubmitting || !session || inputDisabled || Boolean(passwordMismatch)}>
           {isSubmitting ? 'Updating…' : 'Update password'}
         </button>
       </form>

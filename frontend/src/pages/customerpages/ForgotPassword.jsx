@@ -1,13 +1,14 @@
 import { useState } from 'react'
-import { Link, useNavigate } from 'react-router-dom'
+import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { Mail } from 'lucide-react'
 import AuthLayout from '../../components/AuthLayout'
-import { apiFetch, isDemoMode } from '../../lib/api'
+import { apiFetch } from '../../lib/api'
 import { getApiErrorMessage } from '../../lib/apiErrors'
 
 export default function ForgotPassword() {
+  const [searchParams] = useSearchParams()
   const navigate = useNavigate()
-  const [email, setEmail] = useState('')
+  const [email, setEmail] = useState((searchParams.get('email') || '').trim())
   const [message, setMessage] = useState('')
   const [error, setError] = useState('')
   const [isSubmitting, setIsSubmitting] = useState(false)
@@ -16,18 +17,21 @@ export default function ForgotPassword() {
     event.preventDefault()
     setError('')
     setMessage('')
+    const trimmedEmail = email.trim()
     setIsSubmitting(true)
     try {
       const response = await apiFetch('/api/auth/forgot-password', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email: email.trim() }),
+        body: JSON.stringify({ email: trimmedEmail }),
       })
       if (!response.ok) throw new Error(await getApiErrorMessage(response, 'Unable to request a password reset.'))
       const data = await response.json().catch(() => ({}))
-      setMessage(data.message || 'If that email exists, a reset code has been sent.')
-      // Demo mode sends no real email, so offer a shortcut straight to step 2.
-      if (isDemoMode) navigate(`/verify-reset-code?email=${encodeURIComponent(email.trim())}`)
+      const statusMessage = data.message || 'If that email exists, a reset code has been sent.'
+      setMessage(statusMessage)
+      navigate(`/verify-reset-code?email=${encodeURIComponent(trimmedEmail)}`, {
+        state: { message: statusMessage },
+      })
     } catch (requestError) {
       setError(requestError.message || 'Unable to request a password reset. Please try again.')
     } finally {

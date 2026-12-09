@@ -22,7 +22,7 @@ export default function AuthPage() {
   const isSignUp = location.pathname === '/register'
 
   // Shared fields (both forms share an email/password value)
-  const [email, setEmail] = useState('')
+  const [email, setEmail] = useState(location.state?.email || '')
   const [password, setPassword] = useState('')
   const [name, setName] = useState('')
   const [showPassword, setShowPassword] = useState(false)
@@ -30,6 +30,7 @@ export default function AuthPage() {
   const [confirmPassword, setConfirmPassword] = useState('')
   const [remember, setRemember] = useState(true)
   const [agree, setAgree] = useState(false)
+  const [statusMessage, setStatusMessage] = useState(location.state?.message || '')
   const [error, setError] = useState('')
   const [isSubmitting, setIsSubmitting] = useState(false)
 
@@ -52,6 +53,7 @@ export default function AuthPage() {
   const handleSignIn = async (event) => {
     event.preventDefault()
     setError('')
+    setStatusMessage('')
     setIsSubmitting(true)
     try {
       const resolvedUser = await login({ email: email.trim(), password, remember })
@@ -252,6 +254,7 @@ export default function AuthPage() {
               <Link to="/forgot-password">Forgot password?</Link>
             </div>
 
+            {statusMessage && <div className="auth-success" role="status">{statusMessage}</div>}
             {error && <div className="auth-error" role="alert">{error}</div>}
 
             <button className="auth-submit" type="submit" disabled={isSubmitting}>
@@ -385,6 +388,7 @@ export default function AuthPage() {
               <span>I agree to Rentify&apos;s terms of service and privacy policy.</span>
             </label>
 
+            {statusMessage && <div className="auth-success" role="status">{statusMessage}</div>}
             {error && <div className="auth-error" role="alert">{error}</div>}
 
             <button className="auth-submit" type="submit" disabled={isSubmitting}>

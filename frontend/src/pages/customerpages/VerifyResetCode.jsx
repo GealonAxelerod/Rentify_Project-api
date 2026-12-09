@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Link, useNavigate, useSearchParams } from 'react-router-dom'
+import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import { KeyRound, Mail } from 'lucide-react'
 import AuthLayout from '../../components/AuthLayout'
 import { apiFetch } from '../../lib/api'
@@ -7,10 +7,11 @@ import { getApiErrorMessage } from '../../lib/apiErrors'
 
 export default function VerifyResetCode() {
   const [searchParams] = useSearchParams()
+  const location = useLocation()
   const navigate = useNavigate()
   const [email, setEmail] = useState((searchParams.get('email') || '').trim())
   const [code, setCode] = useState('')
-  const [message, setMessage] = useState('')
+  const [message, setMessage] = useState(location.state?.message || '')
   const [error, setError] = useState('')
   const [isSubmitting, setIsSubmitting] = useState(false)
 
@@ -45,7 +46,7 @@ export default function VerifyResetCode() {
     <AuthLayout
       title="Enter your reset code"
       description="We sent a 6-digit code to your email. It expires in 15 minutes."
-      footer={<>Not receiving it? <Link to="/forgot-password">Request a new code</Link></>}
+      footer={<>Not receiving it? <Link to={email.trim() ? `/forgot-password?email=${encodeURIComponent(email.trim())}` : '/forgot-password'}>Request a new code</Link></>}
     >
       <form className="auth-form" onSubmit={submit}>
         <div className="auth-field">

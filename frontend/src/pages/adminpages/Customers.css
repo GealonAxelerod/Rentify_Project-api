@@ -4,20 +4,34 @@
   flex-direction: column;
   gap: 24px;
   padding: 28px;
-  color: #172B4D;
+  color: var(--ink-1);
+}
+
+.cu-header {
+  padding: 20px 24px;
+  background: linear-gradient(135deg, #E8F1FF 0%, #DCEAFF 100%);
+  border: 1.5px solid #93C5FD;
+  border-radius: 16px;
+  box-shadow: 0 2px 10px rgba(29, 99, 216, 0.08);
+}
+
+[data-theme="dark"] .cu-header {
+  background: linear-gradient(135deg, var(--surface-1) 0%, var(--surface-2) 100%);
+  border-color: var(--border);
+  box-shadow: var(--shadow-sm);
 }
 
 .cu-header h1 {
   margin: 0;
-  font-size: 25px;
+  font-size: 24px;
   font-weight: 750;
-  color: #172B4D;
+  color: var(--ink-1);
 }
 
 .cu-header p {
-  margin: 7px 0 0;
-  color: #68788B;
-  font-size: 14px;
+  margin: 5px 0 0;
+  color: var(--ink-3);
+  font-size: 13.5px;
 }
 
 .cu-summary {
@@ -31,9 +45,10 @@
   align-items: center;
   gap: 15px;
   padding: 21px;
-  background: #FFFFFF;
-  border: 1px solid #E5EDF7;
-  border-radius: 12px;
+  background: var(--surface);
+  border: 1.5px solid var(--border);
+  border-radius: 14px;
+  box-shadow: var(--shadow-sm);
 }
 
 .cu-summary-icon {
@@ -62,22 +77,23 @@
 
 .cu-summary-card p {
   margin: 0 0 5px;
-  color: #68788B;
+  color: var(--ink-3);
   font-size: 13px;
 }
 
 .cu-summary-card h2 {
   margin: 0;
-  color: #172B4D;
+  color: var(--ink-1);
   font-size: 23px;
   font-weight: 750;
 }
 
 .cu-content {
   overflow: hidden;
-  background: #FFFFFF;
-  border: 1px solid #E5EDF7;
-  border-radius: 12px;
+  background: var(--surface);
+  border: 1.5px solid var(--border);
+  border-radius: 14px;
+  box-shadow: var(--shadow-sm);
 }
 
 .cu-content-header {

@@ -13,9 +13,21 @@
 .ap-header {
   display: flex;
   justify-content: space-between;
-  align-items: flex-start;
+  align-items: center;
   gap: 16px;
-  margin-bottom: 28px;
+  margin-bottom: 24px;
+  padding: 20px 24px;
+  background: linear-gradient(135deg, #E8F1FF 0%, #DCEAFF 100%);
+  border: 1.5px solid #93C5FD;
+  border-radius: 16px;
+  box-shadow: 0 2px 10px rgba(29, 99, 216, 0.08);
+  flex-wrap: wrap;
+}
+
+[data-theme="dark"] .ap-header {
+  background: linear-gradient(135deg, var(--surface-1) 0%, var(--surface-2) 100%);
+  border-color: var(--border);
+  box-shadow: var(--shadow-sm);
 }
 
 .ap-title { font-size: 24px; color: var(--ink-1); margin: 0 0 8px; }
@@ -39,7 +51,7 @@
 .ap-card {
   width: 100%;
   background: var(--surface);
-  border: 1px solid var(--border);
+  border: 1.5px solid var(--border);
   border-radius: 20px;
   padding: 36px;
 }

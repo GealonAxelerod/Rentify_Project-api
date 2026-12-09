@@ -6,8 +6,8 @@
 .cs-page {
   width: 100%;
   font-family: 'Inter', system-ui, sans-serif;
-  color: #0F172A;
-  padding: 0 28px;
+  color: var(--ink-1);
+  padding: 24px 28px 40px;
   box-sizing: border-box;
 }
 
@@ -18,19 +18,32 @@
   justify-content: space-between;
   align-items: center;
   gap: 15px;
-  margin-bottom: 26px;
+  margin-bottom: 24px;
+  padding: 20px 24px;
+  background: linear-gradient(135deg, #E8F1FF 0%, #DCEAFF 100%);
+  border: 1.5px solid #93C5FD;
+  border-radius: 16px;
+  box-shadow: 0 2px 10px rgba(29, 99, 216, 0.08);
+  flex-wrap: wrap;
+}
+
+[data-theme="dark"] .cs-header {
+  background: linear-gradient(135deg, var(--surface-1) 0%, var(--surface-2) 100%);
+  border-color: var(--border);
+  box-shadow: var(--shadow-sm);
 }
 
 .cs-header h1 {
-  font-size: 24px;
+  font-size: 22px;
   font-weight: 750;
-  margin: 0 0 7px;
+  margin: 0 0 5px;
+  color: var(--ink-1);
 }
 
 .cs-header p,
 .cs-content-header p {
-  color: #64748B;
-  font-size: 13px;
+  color: var(--ink-3);
+  font-size: 13.5px;
   margin: 0;
 }
 
@@ -68,9 +81,10 @@
   align-items: center;
   gap: 15px;
   padding: 21px;
-  background: #FFFFFF;
-  border: 1px solid #DCE8F5;
-  border-radius: 13px;
+  background: var(--surface);
+  border: 1.5px solid var(--border);
+  border-radius: 14px;
+  box-shadow: var(--shadow-sm);
 }
 
 .cs-summary-icon {
@@ -85,7 +99,7 @@
 }
 
 .cs-summary-card p {
-  color: #64748B;
+  color: var(--ink-3);
   font-size: 12px;
   margin: 0 0 5px;
 }
@@ -94,20 +108,28 @@
   font-size: 23px;
   margin: 0;
   font-weight: 750;
+  color: var(--ink-1);
 }
 
 /* CATEGORY CONTENT */
 
 .cs-content {
-  background: #FFFFFF;
-  border: 1px solid #DCE8F5;
-  border-radius: 13px;
+  background: var(--surface);
+  border: 1.5px solid var(--border);
+  border-radius: 14px;
+  box-shadow: var(--shadow-sm);
   overflow: hidden;
 }
 
 .cs-content-header {
-  padding: 21px 23px;
-  border-bottom: 1px solid #EDF2F7;
+  padding: 18px 23px;
+  background: linear-gradient(180deg, #F0F6FF 0%, #E7F0FF 100%);
+  border-bottom: 1px solid var(--border-light);
+}
+
+[data-theme="dark"] .cs-content-header {
+  background: var(--surface-2);
+  border-bottom-color: var(--border-light);
 }
 
 .cs-content-header h2 {

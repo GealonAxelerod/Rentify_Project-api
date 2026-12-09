@@ -1,6 +1,4 @@
-.storefront,
-.admin-shell,
-.admin-login-page {
+.storefront {
   --primary: #3978D5;
   --primary-rgb: 57, 120, 213;
   --primary-light: #EAF3FF;
@@ -40,6 +38,49 @@
   --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.05);
   --shadow-md: 0 4px 16px -4px rgba(45, 93, 150, 0.12);
   --shadow-lg: 0 12px 30px -8px rgba(45, 93, 150, 0.16);
+}
+
+.admin-shell,
+.admin-login-page {
+  --primary: #1D63D8;
+  --primary-rgb: 29, 99, 216;
+  --primary-light: #DCEAFF;
+  --bg: #EAF2FF;
+  --surface: #FFFFFF;
+  --text-dark: #0F2744;
+  --text-muted: #475E7B;
+  --text-light: #647B96;
+  --border: #A8C7F0;
+  --border-light: #D4E4FC;
+  --success: #059669;
+  --success-light: #D1FAE5;
+  --success-soft: #DCFCE7;
+  --success-line: #6EE7B7;
+  --warning: #D97706;
+  --warning-soft: #FEF3C7;
+  --warning-line: #FCD34D;
+  --info: #0284C7;
+  --danger: #DC2626;
+  --danger-soft: #FEE2E2;
+  --danger-softer: #FEF2F2;
+  --danger-line: #FCA5A5;
+  --danger-shadow: rgba(220, 38, 38, 0.28);
+  --ink-1: #0F2744;
+  --ink-2: #1E3A5F;
+  --ink-3: #475E7B;
+  --ink-4: #647B96;
+  --surface-1: #FFFFFF;
+  --surface-2: #EEF5FF;
+  --line-1: #B8D3F5;
+  --line-2: #DCEAFE;
+  --accent: #2563EB;
+  --accent-soft: #DBEAFE;
+  --accent-softer: #EDF4FF;
+  --accent-line: #93C5FD;
+  --accent-shadow: rgba(37, 99, 235, 0.26);
+  --shadow-sm: 0 1px 3px rgba(15, 39, 68, 0.07);
+  --shadow-md: 0 4px 16px -4px rgba(29, 99, 216, 0.14);
+  --shadow-lg: 0 12px 30px -8px rgba(29, 99, 216, 0.18);
 }
 
 [data-theme="dark"] .storefront,

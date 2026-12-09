@@ -15,10 +15,15 @@
 /* ── Page header ── */
 .rr-page-header {
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   justify-content: space-between;
   gap: 20px;
-  margin-bottom: 24px;
+  margin-bottom: 22px;
+  padding: 20px 24px;
+  background: linear-gradient(135deg, #E8F1FF 0%, #DCEAFF 100%);
+  border: 1.5px solid #93C5FD;
+  border-radius: 16px;
+  box-shadow: 0 2px 10px rgba(29, 99, 216, 0.08);
   flex-wrap: wrap;
 }
 
@@ -114,21 +119,21 @@
   gap: 14px;
   padding: 18px 20px;
   border-radius: 16px;
-  border: 1px solid transparent;
-  box-shadow: 0 2px 8px rgba(0,0,0,0.05), 0 4px 16px -4px rgba(0,0,0,0.07);
+  border: 1.5px solid transparent;
+  box-shadow: 0 2px 8px rgba(15,39,68,0.06), 0 4px 16px -4px rgba(29,99,216,0.09);
   transition: transform 0.15s;
 }
 .rr-summary-card:hover { transform: translateY(-2px); }
 
-.rr-sc-pending  { background: linear-gradient(135deg,#FFF7ED,#FED7AA); border-color: #FDBA74; }
-.rr-sc-accepted { background: linear-gradient(135deg,#F0FDF4,#D1FAE5); border-color: #A7F3D0; }
-.rr-sc-declined { background: linear-gradient(135deg,#FFF1F2,#FFE4E6); border-color: #FECDD3; }
-.rr-sc-total    { background: linear-gradient(135deg,var(--accent-softer),var(--accent-soft)); border-color: var(--accent-line); }
+.rr-sc-pending  { background: linear-gradient(135deg,#FFF3E0,#FFE0B5); border-color: #FDBA74; }
+.rr-sc-accepted { background: linear-gradient(135deg,#E8FDF0,#C8F7DC); border-color: #6EE7B7; }
+.rr-sc-declined { background: linear-gradient(135deg,#FFF1F2,#FFE4E6); border-color: #FDA4AF; }
+.rr-sc-total    { background: linear-gradient(135deg,#EAF2FF,#D4E6FF); border-color: #93C5FD; }
 
 .rr-sc-icon {
   width: 42px;
   height: 42px;
-  border-radius: 50%;
+  border-radius: 12px;
   display: grid;
   place-items: center;
   flex-shrink: 0;
@@ -157,17 +162,19 @@
 /* ── Main card ── */
 .rr-main-card {
   background: var(--surface-1);
-  border: 1px solid var(--border);
+  border: 1.5px solid var(--border);
   border-radius: 18px;
-  box-shadow: 0 1px 4px rgba(0,0,0,0.04), 0 6px 20px -6px rgba(45,93,150,0.1);
+  box-shadow: 0 1px 4px rgba(15,39,68,0.05), 0 6px 20px -6px rgba(29,99,216,0.12);
   overflow: hidden;
   margin-bottom: 20px;
 }
 
 .rr-card-header {
-  padding: 22px 24px 0;
+  padding: 16px 24px;
+  background: linear-gradient(180deg, #F0F6FF 0%, #E7F0FF 100%);
+  border-bottom: 1px solid var(--border-light);
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   justify-content: space-between;
   gap: 12px;
 }
@@ -719,6 +726,15 @@
    Matches the auto-theming approach of AdminOverview.css
    ============================================================ */
 [data-theme="dark"] {
+  .rr-page-header {
+    background: linear-gradient(135deg, var(--surface-1) 0%, var(--surface-2) 100%);
+    border-color: var(--border);
+    box-shadow: var(--shadow-sm);
+  }
+  .rr-card-header {
+    background: var(--surface-2);
+    border-bottom-color: var(--border-light);
+  }
   /* Summary card gradients & borders */
   .rr-sc-pending  { background: linear-gradient(135deg,#3D2B00,#5C3A00); border-color: #8B5E00; }
   .rr-sc-accepted { background: linear-gradient(135deg,#052E16,#0A4D2A); border-color: #147A45; }

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { User, Eye, Globe, Lock, CheckCircle, ChevronRight } from 'lucide-react';
 import SettingsPageHeader from './SettingsPageHeader';
@@ -23,6 +23,29 @@ export default function PrivacySettings() {
     analyticsTracking: true,
     personalizedAds: false,
   });
+
+  useEffect(() => {
+    if (isDemoMode) return;
+    apiFetch('/api/user/preferences')
+      .then(res => (res.ok ? res.json() : null))
+      .then(data => {
+        const ps = data?.privacySettings;
+        if (!ps) return;
+        setPrivacy(prev => ({
+          profileVisibility: ps.profileVisibility ?? prev.profileVisibility,
+          showRentalHistory: ps.showRentalHistory ?? prev.showRentalHistory,
+          showReviews: ps.showReviews ?? prev.showReviews,
+          showFavorites: ps.showFavorites ?? prev.showFavorites,
+          showLocation: ps.showLocation ?? prev.showLocation,
+          allowMessagesFrom: ps.allowMessagesFrom ?? prev.allowMessagesFrom,
+          activityStatus: ps.activityStatus ?? prev.activityStatus,
+          searchIndexing: ps.searchIndexing ?? prev.searchIndexing,
+          analyticsTracking: ps.analyticsTracking ?? prev.analyticsTracking,
+          personalizedAds: ps.personalizedAds ?? prev.personalizedAds,
+        }));
+      })
+      .catch(() => {});
+  }, []);
 
   const handleSave = async () => {
     setError('');

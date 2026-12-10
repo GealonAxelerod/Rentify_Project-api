@@ -16,6 +16,22 @@ public class NotificationsController : ControllerBase
 
     public NotificationsController(AppDbContext context) => _context = context;
 
+    /// <summary>Get all notifications for the currently authenticated user.</summary>
+    [HttpGet]
+    public async Task<IActionResult> GetMine()
+    {
+        if (!int.TryParse(User.FindFirst("sub")?.Value, out var callerId))
+            return Unauthorized();
+
+        var notifications = await _context.Notifications
+            .AsNoTracking()
+            .Where(n => n.UserId == callerId)
+            .Include(n => n.NotificationType)
+            .OrderByDescending(n => n.CreatedAt)
+            .ToListAsync();
+        return Ok(notifications);
+    }
+
     /// <summary>Get all notifications for a user (self or Admin).</summary>
     [HttpGet("user/{userId}")]
     public async Task<IActionResult> GetByUser(int userId)
@@ -62,6 +78,56 @@ public class NotificationsController : ControllerBase
         }
         notification.ReadAt = DateTime.UtcNow;
         await _context.SaveChangesAsync();
+        return NoContent();
+    }
+
+    /// <summary>Mark all unread notifications for the caller as read.</summary>
+    [HttpPut("read-all")]
+    public async Task<IActionResult> MarkAllRead()
+    {
+        if (!int.TryParse(User.FindFirst("sub")?.Value, out var callerId))
+            return Unauthorized();
+
+        var unread = await _context.Notifications
+            .Where(n => n.UserId == callerId && n.ReadAt == null)
+            .ToListAsync();
+        var now = DateTime.UtcNow;
+        foreach (var n in unread)
+            n.ReadAt = now;
+        if (unread.Count > 0)
+            await _context.SaveChangesAsync();
+        return NoContent();
+    }
+
+    /// <summary>Delete a single notification (owner or Admin).</summary>
+    [HttpDelete("{id:int}")]
+    public async Task<IActionResult> Delete(int id)
+    {
+        var notification = await _context.Notifications.FindAsync(id);
+        if (notification == null) return NotFound();
+        if (!User.IsInRole("Admin"))
+        {
+            if (!int.TryParse(User.FindFirst("sub")?.Value, out var callerId) || notification.UserId != callerId)
+                return Forbid();
+        }
+        _context.Notifications.Remove(notification);
+        await _context.SaveChangesAsync();
+        return NoContent();
+    }
+
+    /// <summary>Clear all notifications for the caller.</summary>
+    [HttpDelete]
+    public async Task<IActionResult> ClearAll()
+    {
+        if (!int.TryParse(User.FindFirst("sub")?.Value, out var callerId))
+            return Unauthorized();
+
+        var mine = await _context.Notifications.Where(n => n.UserId == callerId).ToListAsync();
+        if (mine.Count > 0)
+        {
+            _context.Notifications.RemoveRange(mine);
+            await _context.SaveChangesAsync();
+        }
         return NoContent();
     }
 

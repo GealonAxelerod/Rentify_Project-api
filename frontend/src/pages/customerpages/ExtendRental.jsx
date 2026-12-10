@@ -13,11 +13,12 @@ export default function ExtendRental({ rentalId, onClose } = {}) {
   const { id: routeRentalId } = useParams();
   const id = rentalId ?? routeRentalId;
   const navigate = useNavigate();
-  const { rentals, addNotification, updateRental, user } = useApp();
+  const { rentals, items, addNotification, updateRental, user } = useApp();
   const closeModal = onClose || (() => navigate('/my-rentals'));
 
   const rental = rentals.find(r => String(r.id) === String(id));
-  const item = rental ? mockItems.find(i => i.id === rental.itemId || i.title === rental.item) : null;
+  const allItems = items.length > 0 ? items : mockItems;
+  const item = rental ? allItems.find(i => i.id === rental.itemId || i.title === rental.item) : null;
 
   const [step, setStep] = useState(1); // 1: dates, 2: review, 3: payment
   const [startDate, setStartDate] = useState('');

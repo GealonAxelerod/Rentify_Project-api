@@ -6,10 +6,11 @@ import { useApp } from '../../contexts/AppContext';
 export default function ExtendRentalPending() {
   const { id } = useParams();
   const navigate = useNavigate();
-  const { rentals } = useApp();
+  const { rentals, items } = useApp();
 
   const rental = rentals.find(r => r.id === parseInt(id));
-  const item = rental ? mockItems.find(i => i.id === rental.itemId || i.title === rental.item) : null;
+  const allItems = items.length > 0 ? items : mockItems;
+  const item = rental ? allItems.find(i => i.id === rental.itemId || i.title === rental.item) : null;
 
   // Guard: if rental not found, show not found
   if (!rental || !item) {

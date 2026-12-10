@@ -2,16 +2,23 @@ import { useState, useEffect, useRef } from 'react'
 import { ArrowUpRight, MessageCircle, Send, X } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import { apiFetch, isDemoMode } from '../lib/api'
+import { useApp } from '../contexts/AppContext'
 import useDraggablePanel from '../hooks/useDraggablePanel'
 import './RentalAssistant.css'
 
+const WELCOME_MESSAGE = {
+  id: 'welcome',
+  role: 'assistant',
+  text: 'Tell me what you need for your next project or occasion, and I\'ll look through current rentals.',
+}
+
 export default function RentalAssistant() {
+  const { isLoggedIn } = useApp()
   const [isOpen, setIsOpen] = useState(false)
   const [message, setMessage] = useState('')
   const [isLoading, setIsLoading] = useState(false)
-  const [messages, setMessages] = useState([
-    { id: 'welcome', role: 'assistant', text: 'Tell me what you need for your next project or occasion, and I\'ll look through current rentals.' },
-  ])
+  const [messages, setMessages] = useState([WELCOME_MESSAGE])
+  const historyLoadedRef = useRef(false)
   const {
     panelRef,
     positionStyle: panelPositionStyle,
@@ -47,6 +54,34 @@ export default function RentalAssistant() {
   useEffect(() => {
     if (position) localStorage.setItem('rentify_assistant_position', JSON.stringify(position))
   }, [position])
+
+  useEffect(() => {
+    if (!isOpen || !isLoggedIn || isDemoMode || historyLoadedRef.current) return
+    let cancelled = false
+    historyLoadedRef.current = true
+    apiFetch('/api/assistant/history')
+      .then(res => (res.ok ? res.json() : null))
+      .then(data => {
+        if (cancelled || !data || !Array.isArray(data.history) || data.history.length === 0) return
+        const restored = [WELCOME_MESSAGE]
+        for (const entry of data.history) {
+          if (entry.userMessage) {
+            restored.push({ id: `hist-u-${entry.id}`, role: 'user', text: entry.userMessage })
+          }
+          if (entry.reply) {
+            restored.push({
+              id: `hist-a-${entry.id}`,
+              role: 'assistant',
+              text: entry.reply,
+              items: Array.isArray(entry.items) ? entry.items : [],
+            })
+          }
+        }
+        setMessages(restored)
+      })
+      .catch(() => { historyLoadedRef.current = false })
+    return () => { cancelled = true }
+  }, [isOpen, isLoggedIn])
 
   // Drag handling: while moving we write styles straight to the fixed container
   // (frameRef) so React never re-renders mid-drag → no dropped frames.

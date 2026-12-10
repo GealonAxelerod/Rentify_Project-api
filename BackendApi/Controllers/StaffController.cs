@@ -585,6 +585,7 @@ public class StaffController : ControllerBase
                 CreatedAt = now
             };
             _context.Messages.Add(reply);
+            await NotifyCustomerOfReplyAsync(customerId, "New reply from Rentify Staff in your Messages inbox.");
             await _context.SaveChangesAsync();
 
             return StatusCode(StatusCodes.Status201Created, new StaffThreadMessageDto
@@ -613,6 +614,8 @@ public class StaffController : ControllerBase
                 CreatedAt = now
             };
             _context.Messages.Add(reply);
+            if (sr.UserId.HasValue)
+                await NotifyCustomerOfReplyAsync(sr.UserId.Value, $"Staff replied to your support request: \"{sr.Subject}\".");
             await _context.SaveChangesAsync();
 
             return StatusCode(StatusCodes.Status201Created, new StaffThreadMessageDto
@@ -626,6 +629,24 @@ public class StaffController : ControllerBase
         }
 
         return BadRequest(new { error = "Invalid thread identifier." });
+    }
+
+    private async Task NotifyCustomerOfReplyAsync(int customerUserId, string messageText)
+    {
+        var notifType = await _context.NotificationTypes.FirstOrDefaultAsync(nt => nt.TypeName == "Message");
+        if (notifType == null)
+        {
+            notifType = new NotificationType { TypeName = "Message", Description = "Staff message or support reply" };
+            _context.NotificationTypes.Add(notifType);
+            await _context.SaveChangesAsync();
+        }
+        _context.Notifications.Add(new Notification
+        {
+            UserId = customerUserId,
+            NotificationTypeId = notifType.NotificationTypeId,
+            Message = messageText,
+            CreatedAt = DateTime.UtcNow
+        });
     }
 
     /// <summary>
@@ -689,6 +710,7 @@ public class StaffController : ControllerBase
                 CreatedAt = now
             };
             _context.Messages.Add(reply);
+            await NotifyCustomerOfReplyAsync(customerId, "New reply from Rentify Staff in your Messages inbox.");
             await _context.SaveChangesAsync();
 
             return StatusCode(StatusCodes.Status201Created, new StaffThreadMessageDto
@@ -721,6 +743,8 @@ public class StaffController : ControllerBase
                 CreatedAt = now
             };
             _context.Messages.Add(reply);
+            if (sr.UserId.HasValue)
+                await NotifyCustomerOfReplyAsync(sr.UserId.Value, $"Staff replied to your support request: \"{sr.Subject}\".");
             await _context.SaveChangesAsync();
 
             return StatusCode(StatusCodes.Status201Created, new StaffThreadMessageDto

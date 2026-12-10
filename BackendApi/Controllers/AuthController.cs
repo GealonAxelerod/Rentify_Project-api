@@ -22,7 +22,8 @@ public class AuthController : ControllerBase
     [EnableRateLimiting("auth")]
     public async Task<ActionResult<AuthResponse>> Login([FromBody] LoginRequest request)
     {
-        var response = await _authService.LoginAsync(request);
+        var ip = HttpContext?.Connection?.RemoteIpAddress?.ToString();
+        var response = await _authService.LoginAsync(request, ip);
         if (string.IsNullOrEmpty(response.Token)) return Unauthorized(response);
         return Ok(response);
     }
@@ -32,7 +33,8 @@ public class AuthController : ControllerBase
     [EnableRateLimiting("auth")]
     public async Task<ActionResult<AuthResponse>> AdminLogin([FromBody] LoginRequest request)
     {
-        var response = await _authService.AdminLoginAsync(request);
+        var ip = HttpContext?.Connection?.RemoteIpAddress?.ToString();
+        var response = await _authService.AdminLoginAsync(request, ip);
         if (string.IsNullOrEmpty(response.Token)) return Unauthorized(response);
         return Ok(response);
     }

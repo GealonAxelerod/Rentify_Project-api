@@ -62,6 +62,64 @@ public class AssistantController : ControllerBase
     }
 
     private readonly record struct Scored(Models.Listing Listing, int Score);
+    private sealed record AssistantResult(string Reply, IReadOnlyList<AssistantItemDto> Items, bool External);
+    private sealed record AssistantItemDto(int id, string? image, string? title, decimal price, string pricePeriod);
+
+    /// <summary>GET /api/assistant/history — returns the authenticated user's saved AI chat history.</summary>
+    [Authorize]
+    [HttpGet("history")]
+    public async Task<IActionResult> GetHistory()
+    {
+        if (!int.TryParse(User.FindFirst("sub")?.Value, out var userId))
+            return Unauthorized();
+
+        var history = await _context.ChatHistories
+            .AsNoTracking()
+            .Where(ch => ch.UserId == userId && ch.UserMessage != null)
+            .OrderBy(ch => ch.CreatedAt)
+            .Take(100)
+            .ToListAsync();
+
+        var allItemIds = history
+            .Where(h => !string.IsNullOrWhiteSpace(h.RecommendedItemIds))
+            .SelectMany(h => h.RecommendedItemIds!.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+            .Select(s => int.TryParse(s, out var id) ? id : 0)
+            .Where(id => id > 0)
+            .Distinct()
+            .ToList();
+
+        var listingsById = allItemIds.Count > 0
+            ? await _context.Listings
+                .AsNoTracking()
+                .Include(l => l.Images)
+                .Where(l => allItemIds.Contains(l.ListingId))
+                .ToDictionaryAsync(l => l.ListingId)
+            : new Dictionary<int, Models.Listing>();
+
+        var entries = history.Select(h =>
+        {
+            var ids = (h.RecommendedItemIds ?? string.Empty)
+                .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+                .Select(s => int.TryParse(s, out var id) ? id : 0)
+                .Where(id => id > 0);
+            var items = ids
+                .Where(id => listingsById.ContainsKey(id))
+                .Select(id => ToItem(listingsById[id]))
+                .ToList();
+
+            return new
+            {
+                id = h.LogId,
+                userMessage = h.UserMessage,
+                reply = h.AssistantReply ?? string.Empty,
+                items,
+                external = h.ExternalAiUsed,
+                createdAt = h.CreatedAt
+            };
+        }).ToList();
+
+        return Ok(new { history = entries });
+    }
 
     /// <summary>POST /api/assistant/recommendations — DB-grounded Q&A + listing recommendations.</summary>
     [HttpPost("recommendations")]
@@ -76,12 +134,12 @@ public class AssistantController : ControllerBase
         // 1. Block private/sensitive data questions immediately
         if (ContainsAnyWord(lower, PrivateKeywords))
         {
-            return Ok(new
-            {
-                reply = "I can only share public Rentify catalog and rental information. I cannot access private or account data such as passwords, emails, user counts, or personal details.",
-                items = Array.Empty<object>(),
-                external = false
-            });
+            return await LogChatAndReturnAsync(
+                "AssistantBlockedPrivate",
+                message,
+                "I can only share public Rentify catalog and rental information. I cannot access private or account data such as passwords, emails, user counts, or personal details.",
+                Array.Empty<AssistantItemDto>(),
+                false);
         }
 
         // Load public, non-private catalog & aggregate stats from Rentify_DB
@@ -128,7 +186,7 @@ public class AssistantController : ControllerBase
         {
             var aiReply = await TryGeminiAsync(geminiKey, message, listings, categories!, rentalCounts);
             if (aiReply != null)
-                return Ok(aiReply);
+                return await LogChatAndReturnAsync("AssistantGemini", message, aiReply.Reply, aiReply.Items, true);
         }
 
         // 3. Deterministic DB-grounded Q&A (no fabricated data)
@@ -137,32 +195,32 @@ public class AssistantController : ControllerBase
             if (lower.Contains("categor"))
             {
                 var catText = categories.Count > 0 ? string.Join(", ", categories) : "none yet";
-                return Ok(new
-                {
-                    reply = $"There are currently {categories.Count} categories in Rentify: {catText}.",
-                    items = Array.Empty<object>(),
-                    external = false
-                });
+                return await LogChatAndReturnAsync(
+                    "AssistantCountCategories",
+                    message,
+                    $"There are currently {categories.Count} categories in Rentify: {catText}.",
+                    Array.Empty<AssistantItemDto>(),
+                    false);
             }
 
-            return Ok(new
-            {
-                reply = $"There are currently {listings.Count} active listed items across {categories.Count} categories in Rentify.",
-                items = listings.OrderByDescending(l => l.CreatedAt).Take(3).Select(l => ToItem(l)).ToList(),
-                external = false
-            });
+            return await LogChatAndReturnAsync(
+                "AssistantCountListings",
+                message,
+                $"There are currently {listings.Count} active listed items across {categories.Count} categories in Rentify.",
+                listings.OrderByDescending(l => l.CreatedAt).Take(3).Select(ToItem).ToList(),
+                false);
         }
 
         if (lower.Contains("most sought") || lower.Contains("most popular") || lower.Contains("most booked") || lower.Contains("most rented") || lower.Contains("top rated") || lower.Contains("best"))
         {
             if (listings.Count == 0)
             {
-                return Ok(new
-                {
-                    reply = "There are currently no listed items in the database yet.",
-                    items = Array.Empty<object>(),
-                    external = false
-                });
+                return await LogChatAndReturnAsync(
+                    "AssistantPopularEmpty",
+                    message,
+                    "There are currently no listed items in the database yet.",
+                    Array.Empty<AssistantItemDto>(),
+                    false);
             }
 
             var topByBookings = listings
@@ -173,12 +231,12 @@ public class AssistantController : ControllerBase
 
             if (topByBookings.Bookings > 0)
             {
-                return Ok(new
-                {
-                    reply = $"Based on database bookings, the most sought-after item is \"{topByBookings.Listing.Title}\" with {topByBookings.Bookings} booking(s) at ₱{topByBookings.Listing.DailyRate:0.##}/day.",
-                    items = new[] { ToItem(topByBookings.Listing) },
-                    external = false
-                });
+                return await LogChatAndReturnAsync(
+                    "AssistantPopularBookings",
+                    message,
+                    $"Based on database bookings, the most sought-after item is \"{topByBookings.Listing.Title}\" with {topByBookings.Bookings} booking(s) at ₱{topByBookings.Listing.DailyRate:0.##}/day.",
+                    new[] { ToItem(topByBookings.Listing) },
+                    false);
             }
 
             var topByRating = listings
@@ -189,57 +247,57 @@ public class AssistantController : ControllerBase
 
             if (topByRating.Reviews > 0)
             {
-                return Ok(new
-                {
-                    reply = $"No rentals have been booked yet, but the highest-rated item in the database is \"{topByRating.Listing.Title}\" ({topByRating.Rating:0.0}/5 from {topByRating.Reviews} review(s)).",
-                    items = new[] { ToItem(topByRating.Listing) },
-                    external = false
-                });
+                return await LogChatAndReturnAsync(
+                    "AssistantPopularRating",
+                    message,
+                    $"No rentals have been booked yet, but the highest-rated item in the database is \"{topByRating.Listing.Title}\" ({topByRating.Rating:0.0}/5 from {topByRating.Reviews} review(s)).",
+                    new[] { ToItem(topByRating.Listing) },
+                    false);
             }
 
-            return Ok(new
-            {
-                reply = $"No rentals or reviews have been recorded in the database yet. Here are {Math.Min(3, listings.Count)} of the {listings.Count} available items:",
-                items = listings.Take(3).Select(ToItem).ToList(),
-                external = false
-            });
+            return await LogChatAndReturnAsync(
+                "AssistantPopularFallback",
+                message,
+                $"No rentals or reviews have been recorded in the database yet. Here are {Math.Min(3, listings.Count)} of the {listings.Count} available items:",
+                listings.Take(3).Select(ToItem).ToList(),
+                false);
         }
 
         if (lower.Contains("categor"))
         {
             var catText = categories.Count > 0 ? string.Join(", ", categories) : "none yet";
-            return Ok(new
-            {
-                reply = $"Available categories in Rentify ({categories.Count}): {catText}.",
-                items = Array.Empty<object>(),
-                external = false
-            });
+            return await LogChatAndReturnAsync(
+                "AssistantCategories",
+                message,
+                $"Available categories in Rentify ({categories.Count}): {catText}.",
+                Array.Empty<AssistantItemDto>(),
+                false);
         }
 
         if (lower.Contains("cheapest") || lower.Contains("lowest price") || lower.Contains("affordable"))
         {
             var cheapest = listings.OrderBy(l => l.DailyRate).Take(3).ToList();
-            return Ok(new
-            {
-                reply = cheapest.Count > 0
+            return await LogChatAndReturnAsync(
+                "AssistantCheapest",
+                message,
+                cheapest.Count > 0
                     ? $"The most affordable listed item starts at ₱{cheapest[0].DailyRate:0.##}/day."
                     : "There are currently no listed items in the database.",
-                items = cheapest.Select(ToItem).ToList(),
-                external = false
-            });
+                cheapest.Select(ToItem).ToList(),
+                false);
         }
 
         if (lower.Contains("most expensive") || lower.Contains("highest price"))
         {
             var priciest = listings.OrderByDescending(l => l.DailyRate).Take(3).ToList();
-            return Ok(new
-            {
-                reply = priciest.Count > 0
+            return await LogChatAndReturnAsync(
+                "AssistantMostExpensive",
+                message,
+                priciest.Count > 0
                     ? $"The highest-priced listed item is \"{priciest[0].Title}\" at ₱{priciest[0].DailyRate:0.##}/day."
                     : "There are currently no listed items in the database.",
-                items = priciest.Select(ToItem).ToList(),
-                external = false
-            });
+                priciest.Select(ToItem).ToList(),
+                false);
         }
 
         // 4. Keyword + budget search over real listings
@@ -255,37 +313,64 @@ public class AssistantController : ControllerBase
 
         if (scored.Count > 0)
         {
-            return Ok(new
-            {
-                reply = "Here are matching items currently available in Rentify:",
-                items = scored.Select(x => ToItem(x.Listing)).ToList(),
-                external = false
-            });
+            return await LogChatAndReturnAsync(
+                "AssistantKeywordMatch",
+                message,
+                "Here are matching items currently available in Rentify:",
+                scored.Select(x => ToItem(x.Listing)).ToList(),
+                false);
         }
 
         // 5. System workflow help
         if (ContainsAnyWord(lower, SystemKeywords))
         {
-            return Ok(new
-            {
-                reply = $"Rentify currently has {listings.Count} active items across {categories.Count} categories. You can browse items, reserve dates, track your 5-step rental status (submitted → under review → ready → active → completed), or verify bookings with your QR tracking code.",
-                items = listings.Take(3).Select(ToItem).ToList(),
-                external = false
-            });
+            return await LogChatAndReturnAsync(
+                "AssistantSystemHelp",
+                message,
+                $"Rentify currently has {listings.Count} active items across {categories.Count} categories. You can browse items, reserve dates, track your 5-step rental status (submitted → under review → ready → active → completed), or verify bookings with your QR tracking code.",
+                listings.Take(3).Select(ToItem).ToList(),
+                false);
         }
 
         // 6. Off-topic rejection — never fabricate data
-        return Ok(new
-        {
-            reply = "I can only answer questions about the Rentify system — such as available items, categories, pricing, how many items are listed, or which items are most sought after.",
-            items = Array.Empty<object>(),
-            external = false
-        });
+        return await LogChatAndReturnAsync(
+            "AssistantOffTopic",
+            message,
+            "I can only answer questions about the Rentify system — such as available items, categories, pricing, how many items are listed, or which items are most sought after.",
+            Array.Empty<AssistantItemDto>(),
+            false);
     }
 
     // ── Private helpers ──────────────────────────────────────────────────
 
-    private async Task<object?> TryGeminiAsync(
+    private async Task<IActionResult> LogChatAndReturnAsync(
+        string action,
+        string userMessage,
+        string reply,
+        IReadOnlyList<AssistantItemDto> items,
+        bool external)
+    {
+        var userId = int.TryParse(User?.FindFirst("sub")?.Value, out var uid) ? uid : (int?)null;
+        var ip = HttpContext?.Connection?.RemoteIpAddress?.ToString();
+        var itemIds = items.Count > 0 ? string.Join(",", items.Select(i => i.id)) : null;
+
+        _context.ChatHistories.Add(new Models.ChatHistory
+        {
+            UserId = userId,
+            Action = action,
+            IpAddress = ip,
+            UserMessage = userMessage,
+            AssistantReply = reply,
+            RecommendedItemIds = itemIds,
+            ExternalAiUsed = external,
+            CreatedAt = DateTime.UtcNow
+        });
+        await _context.SaveChangesAsync();
+
+        return Ok(new { reply, items, external });
+    }
+
+    private async Task<AssistantResult?> TryGeminiAsync(
         string apiKey,
         string userMessage,
         List<Models.Listing> listings,
@@ -345,7 +430,7 @@ public class AssistantController : ControllerBase
             }
 
             var matched = listings.Where(l => ids.Contains(l.ListingId)).Take(3).Select(ToItem).ToList();
-            return new { reply, items = matched, external = true };
+            return new AssistantResult(reply, matched, true);
         }
         catch (Exception ex)
         {
@@ -402,16 +487,15 @@ public class AssistantController : ControllerBase
         return score;
     }
 
-    private static object ToItem(Models.Listing l)
+    private static AssistantItemDto ToItem(Models.Listing l)
     {
         var image = l.Images?.FirstOrDefault()?.ImageUrl;
-        return new
-        {
-            id = l.ListingId,
+        return new AssistantItemDto(
+            l.ListingId,
             image,
-            title = l.Title,
-            price = l.DailyRate,
-            pricePeriod = "day"
-        };
+            l.Title,
+            l.DailyRate,
+            "day"
+        );
     }
 }

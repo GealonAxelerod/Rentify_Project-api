@@ -111,6 +111,10 @@ public class RentalsController : ControllerBase
         var bookings = new List<object>();
         var changedBy = int.TryParse(User.FindFirst("sub")?.Value, out var sub) ? sub : (int?)null;
 
+        await using var tx = _context.Database.IsRelational()
+            ? await _context.Database.BeginTransactionAsync()
+            : null;
+
         foreach (var item in request.Items)
         {
             var listing = await _context.Listings.AsNoTracking().FirstOrDefaultAsync(l => l.ListingId == item.ItemId);
@@ -201,6 +205,9 @@ public class RentalsController : ControllerBase
                 rental.TrackingNumber
             });
         }
+
+        if (tx != null)
+            await tx.CommitAsync();
 
         return StatusCode(StatusCodes.Status201Created, new { rentals = bookings });
     }

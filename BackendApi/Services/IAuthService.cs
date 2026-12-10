@@ -6,8 +6,8 @@ namespace Rentify_Project_api.Services;
 public interface IAuthService
 {
     // ── Login ────────────────────────────────────────────────────────────
-    Task<AuthResponse> LoginAsync(LoginRequest request);
-    Task<AuthResponse> AdminLoginAsync(LoginRequest request);
+    Task<AuthResponse> LoginAsync(LoginRequest request, string? ipAddress = null);
+    Task<AuthResponse> AdminLoginAsync(LoginRequest request, string? ipAddress = null);
     Task LogoutAsync(int userId);
 
     // ── Account management ──────────────────────────────────────────────

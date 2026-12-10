@@ -106,13 +106,43 @@ export default function Messages({ isOpen, onClose }) {
         throw new Error('Your inbox response did not contain exactly one Staff conversation.');
       }
 
-      const nextConversation = data.conversations.find(
+      let nextConversations = [...data.conversations];
+      if (!isStaffOrAdmin) {
+        try {
+          const supRes = await apiFetch('/api/messages/support-threads');
+          if (supRes.ok) {
+            const supData = await supRes.json();
+            if (Array.isArray(supData.threads)) {
+              for (const st of supData.threads) {
+                const lastSup = st.messages?.[st.messages.length - 1];
+                nextConversations.push({
+                  id: `support-${st.requestId}`,
+                  isSupportThread: true,
+                  supportStatus: st.status,
+                  otherParticipantName: st.subject || `Support #${st.requestId}`,
+                  lastMessage: lastSup?.text || (lastSup?.attachmentName ? `📎 ${lastSup.attachmentName}` : ''),
+                  unreadCount: 0,
+                  ownerOnline: st.status === 'open',
+                  lastMessageAt: lastSup?.sentAt || st.createdAt,
+                  supportMessages: st.messages || [],
+                });
+              }
+            }
+          }
+        } catch { /* keep direct staff thread if support-threads fails */ }
+      }
+
+      const nextConversation = nextConversations.find(
         item => item.id === activeConversationIdRef.current,
-      ) || data.conversations[0] || null;
-      setConversations(data.conversations);
+      ) || nextConversations[0] || null;
+      setConversations(nextConversations);
       setActiveConversationId(nextConversation?.id ?? null);
       if (nextConversation) {
-        await loadThread(nextConversation.id);
+        if (nextConversation.isSupportThread) {
+          setMessages(nextConversation.supportMessages || []);
+        } else {
+          await loadThread(nextConversation.id);
+        }
       } else {
         setMessages([]);
       }
@@ -148,6 +178,11 @@ export default function Messages({ isOpen, onClose }) {
 
   const selectConversation = async (item) => {
     setActiveConversationId(item.id);
+    if (item.isSupportThread) {
+      setMessages(item.supportMessages || []);
+      setError('');
+      return;
+    }
     setIsLoading(true);
     setError('');
     try {
@@ -191,8 +226,9 @@ export default function Messages({ isOpen, onClose }) {
 
   const staffOnline = activeConversation?.ownerOnline === true;
   const conversationTitle = activeConversation
-    ? (isStaffOrAdmin ? activeConversation.otherParticipantName : STAFF_NAME)
+    ? (isStaffOrAdmin || activeConversation.isSupportThread ? activeConversation.otherParticipantName : STAFF_NAME)
     : (isStaffOrAdmin ? 'Select a conversation' : STAFF_NAME);
+  const showInboxSidebar = isStaffOrAdmin || conversations.length > 1;
 
   return isOpen ? (
     <section
@@ -217,7 +253,7 @@ export default function Messages({ isOpen, onClose }) {
         </button>
       </header>
       <div className="messages-workspace">
-        {isStaffOrAdmin && <aside className="messages-inbox" aria-label="Conversations">
+        {showInboxSidebar && <aside className="messages-inbox" aria-label="Conversations">
           {conversations.map((item) => {
             const unreadCount = Number.isInteger(item.unreadCount) ? item.unreadCount : 0;
             const itemOnline = item.ownerOnline === true;
@@ -236,7 +272,7 @@ export default function Messages({ isOpen, onClose }) {
                 <span className="messages-conversation-details">
                   <span className="messages-conversation-topline">
                     <span className="messages-conversation-name">
-                      {isStaffOrAdmin ? item.otherParticipantName : STAFF_NAME}
+                      {isStaffOrAdmin || item.isSupportThread ? item.otherParticipantName : STAFF_NAME}
                     </span>
                     <span className="messages-timestamp">{formatTime(item.lastMessageAt)}</span>
                   </span>
@@ -373,6 +409,7 @@ export default function Messages({ isOpen, onClose }) {
             </div>
           )}
 
+          {!activeConversation?.isSupportThread && (
           <form className="messages-composer" onSubmit={sendMessage}>
             <input
               ref={fileInputRef}
@@ -409,6 +446,7 @@ export default function Messages({ isOpen, onClose }) {
               <Send size={17} />
             </button>
           </form>
+          )}
         </section>
       </div>
     </section>

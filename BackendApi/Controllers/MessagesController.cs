@@ -91,17 +91,29 @@ public class MessagesController : ControllerBase
             var traffic = await _context.Messages.AsNoTracking()
                 .Where(m => m.SupportRequestId == null &&
                             (staffIds.Contains(m.SenderId) || staffIds.Contains(m.RecipientId)))
+                .Select(m => new
+                {
+                    m.SenderId,
+                    m.RecipientId,
+                    m.MessageText,
+                    m.AttachmentName,
+                    m.CreatedAt,
+                    m.ReadAt,
+                    CustomerId = staffIds.Contains(m.SenderId) ? m.RecipientId : m.SenderId
+                })
                 .ToListAsync();
+
+            var trafficByCustomer = traffic
+                .Where(m => !staffIds.Contains(m.CustomerId))
+                .GroupBy(m => m.CustomerId)
+                .ToDictionary(g => g.Key, g => g.OrderByDescending(x => x.CreatedAt).ToList());
 
             var conversations = new List<object>();
             foreach (var c in customers)
             {
-                var pair = traffic
-                    .Where(m => (staffIds.Contains(m.SenderId) && m.RecipientId == c.CustomerId) ||
-                                (staffIds.Contains(m.RecipientId) && m.SenderId == c.CustomerId))
-                    .ToList();
-                var last = pair.OrderByDescending(m => m.CreatedAt).FirstOrDefault();
-                var unread = pair.Count(m => m.SenderId == c.CustomerId && staffIds.Contains(m.RecipientId) && m.ReadAt == null);
+                trafficByCustomer.TryGetValue(c.CustomerId, out var pair);
+                var last = pair?.FirstOrDefault();
+                var unread = pair?.Count(m => m.SenderId == c.CustomerId && staffIds.Contains(m.RecipientId) && m.ReadAt == null) ?? 0;
                 conversations.Add(new
                 {
                     id = c.CustomerId,
@@ -138,6 +150,107 @@ public class MessagesController : ControllerBase
             lastMessageAt = customerLast?.CreatedAt
         };
         return Ok(new { conversations = new[] { (object)conversation } });
+    }
+
+    // ── GET /api/messages/unread-count ──────────────────────────────────
+    [HttpGet("unread-count")]
+    public async Task<IActionResult> UnreadCount()
+    {
+        var me = CurrentUserId();
+        var staffIds = await StaffUserIdsAsync();
+        if (staffIds.Count == 0)
+            return Ok(new { unreadCount = 0 });
+
+        int count;
+        if (IsStaffOrAdmin())
+        {
+            count = await _context.Messages.AsNoTracking()
+                .CountAsync(m => m.SupportRequestId == null
+                    && !staffIds.Contains(m.SenderId)
+                    && staffIds.Contains(m.RecipientId)
+                    && m.ReadAt == null);
+        }
+        else
+        {
+            count = await _context.Messages.AsNoTracking()
+                .CountAsync(m => m.SupportRequestId == null
+                    && staffIds.Contains(m.SenderId)
+                    && m.RecipientId == me
+                    && m.ReadAt == null);
+        }
+
+        return Ok(new { unreadCount = count });
+    }
+
+    // ── GET /api/messages/support-threads — customer's support requests + staff replies ─
+    [HttpGet("support-threads")]
+    public async Task<IActionResult> GetSupportThreads()
+    {
+        var me = CurrentUserId();
+        var staffIds = await StaffUserIdsAsync();
+
+        var requests = await _context.SupportRequests.AsNoTracking()
+            .Where(sr => sr.UserId == me)
+            .OrderByDescending(sr => sr.CreatedAt)
+            .ToListAsync();
+
+        var requestIds = requests.Select(r => r.RequestId).ToList();
+        var replies = requestIds.Count > 0
+            ? await _context.Messages.AsNoTracking()
+                .Where(m => m.SupportRequestId != null && requestIds.Contains(m.SupportRequestId.Value))
+                .OrderBy(m => m.CreatedAt)
+                .ToListAsync()
+            : new List<Message>();
+
+        var repliesByRequest = replies
+            .GroupBy(m => m.SupportRequestId!.Value)
+            .ToDictionary(g => g.Key, g => g.ToList());
+
+        var threads = requests.Select(sr =>
+        {
+            repliesByRequest.TryGetValue(sr.RequestId, out var reqReplies);
+            var messages = new List<object>
+            {
+                new
+                {
+                    id = $"req-{sr.RequestId}-0",
+                    text = sr.Message,
+                    attachmentUrl = (string?)null,
+                    attachmentName = (string?)null,
+                    sentAt = sr.CreatedAt,
+                    isMine = true,
+                    isRead = true
+                }
+            };
+            if (reqReplies != null)
+            {
+                foreach (var m in reqReplies)
+                {
+                    var isMine = m.SenderId == me && !staffIds.Contains(m.SenderId);
+                    messages.Add(new
+                    {
+                        id = m.MessageId.ToString(),
+                        text = m.MessageText,
+                        attachmentUrl = m.AttachmentUrl,
+                        attachmentName = m.AttachmentName,
+                        sentAt = m.CreatedAt,
+                        isMine,
+                        isRead = true
+                    });
+                }
+            }
+            return new
+            {
+                requestId = sr.RequestId,
+                category = sr.Category,
+                subject = sr.Subject,
+                status = sr.Status,
+                createdAt = sr.CreatedAt,
+                messages
+            };
+        }).ToList();
+
+        return Ok(new { threads });
     }
 
     // ── POST /api/messages/conversations — start a customer's thread ─────

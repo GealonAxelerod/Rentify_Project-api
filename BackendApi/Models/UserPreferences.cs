@@ -82,6 +82,12 @@ public class UserPreferences
     public bool? PrivacyAnalyticsTracking { get; set; }
     public bool? PrivacyPersonalizedAds { get; set; }
 
+    // ── Two-Factor Authentication (PUT /api/user/two-factor) ─────────────
+    public bool? TwoFactorEnabled { get; set; }
+
+    [StringLength(16)]
+    public string? TwoFactorMethod { get; set; }
+
     public DateTime UpdatedAt { get; set; } = DateTime.UtcNow;
 
     public User User { get; set; } = null!;

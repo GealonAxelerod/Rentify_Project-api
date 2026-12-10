@@ -403,6 +403,7 @@ public class AppDbContext : DbContext
             entity.HasKey(ch => ch.LogId);
             entity.Property(ch => ch.Action).HasMaxLength(255);
             entity.Property(ch => ch.IpAddress).HasMaxLength(45); // IPv6-compatible width
+            entity.Property(ch => ch.RecommendedItemIds).HasMaxLength(500);
             entity.HasOne(ch => ch.User)
                   .WithMany(u => u.ChatHistory)
                   .HasForeignKey(ch => ch.UserId)

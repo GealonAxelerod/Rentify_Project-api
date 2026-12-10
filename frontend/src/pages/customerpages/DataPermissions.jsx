@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Database, Download, Trash2, CheckCircle, AlertCircle, ChevronRight } from 'lucide-react';
 import SettingsPageHeader from './SettingsPageHeader';
@@ -20,6 +20,25 @@ export default function DataPermissions() {
     locationTracking: true,
     contactSync: false,
   });
+
+  useEffect(() => {
+    apiFetch('/api/user/preferences')
+      .then(res => (res.ok ? res.json() : null))
+      .then(data => {
+        const dp = data?.dataPermissions;
+        if (!dp) return;
+        setPermissions(prev => ({
+          usageAnalytics: dp.usageAnalytics ?? prev.usageAnalytics,
+          crashReporting: dp.crashReporting ?? prev.crashReporting,
+          personalizedExperience: dp.personalizedExperience ?? prev.personalizedExperience,
+          marketingEmails: dp.marketingEmails ?? prev.marketingEmails,
+          thirdPartySharing: dp.thirdPartySharing ?? prev.thirdPartySharing,
+          locationTracking: dp.locationTracking ?? prev.locationTracking,
+          contactSync: dp.contactSync ?? prev.contactSync,
+        }));
+      })
+      .catch(() => {});
+  }, []);
 
   const handleSave = async () => {
     setError('');

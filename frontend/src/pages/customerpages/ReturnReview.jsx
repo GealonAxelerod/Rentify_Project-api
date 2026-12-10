@@ -9,10 +9,11 @@ import { getApiErrorMessage } from '../../lib/apiErrors';
 export default function ReturnReview() {
   const { id } = useParams();
   const navigate = useNavigate();
-  const { rentals, addNotification, updateRental } = useApp();
+  const { rentals, items, addNotification, updateRental } = useApp();
 
   const rental = rentals.find(r => r.id === parseInt(id));
-  const item = rental ? mockItems.find(i => i.id === rental.itemId || i.title === rental.item) : null;
+  const allItems = items.length > 0 ? items : mockItems;
+  const item = rental ? allItems.find(i => i.id === rental.itemId || i.title === rental.item) : null;
 
   const [step, setStep] = useState(1); // 1: return confirmation, 2: review
   const [rating, setRating] = useState(0);

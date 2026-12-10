@@ -245,17 +245,17 @@ export function AppProvider({ children }) {
   // Fetch the logged-in user's in-app notifications from the real backend.
   useEffect(() => {
     if (isDemoMode || !user?.id) return;
-    apiFetch('/api/Notifications')
+    apiFetch('/api/notifications')
       .then(async response => {
         if (!response.ok) return;
         const rows = await response.json();
         if (!Array.isArray(rows)) return;
         setNotifications(rows.map(n => ({
           id: n.notificationId ?? n.id,
-          type: n.typeName ?? n.type ?? 'system',
-          title: n.title || 'Notification',
+          type: n.notificationType?.typeName ?? n.typeName ?? n.type ?? 'system',
+          title: n.title || n.notificationType?.typeName || 'Notification',
           message: n.message || '',
-          read: Boolean(n.isRead ?? n.read),
+          read: Boolean(n.readAt ?? n.isRead ?? n.read),
           createdAt: n.createdAt,
         })));
       })
@@ -469,12 +469,29 @@ export function AppProvider({ children }) {
   const loginOwner = login;
   const registerOwner = register;
 
-  // Demo message threads are local; there is no server to poll, so this
-  // resolves immediately so callers can await it safely.
-  const refreshUnreadMessageCount = useCallback(
-    async () => notifications.filter(notification => !notification.read).length,
-    [notifications],
-  );
+  const [unreadMessageCount, setUnreadMessageCount] = useState(0);
+
+  const refreshUnreadMessageCount = useCallback(async () => {
+    if (isDemoMode || !user?.id) return 0;
+    try {
+      const response = await apiFetch('/api/messages/unread-count');
+      if (!response.ok) return unreadMessageCount;
+      const data = await response.json();
+      const count = Number(data?.unreadCount) || 0;
+      setUnreadMessageCount(count);
+      return count;
+    } catch {
+      return unreadMessageCount;
+    }
+  }, [user?.id, unreadMessageCount]);
+
+  useEffect(() => {
+    if (isDemoMode || !user?.id) {
+      setUnreadMessageCount(0);
+      return;
+    }
+    refreshUnreadMessageCount();
+  }, [user?.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const addNotification = useCallback((notification) => {
     setNotifications(prev => [{ id: Date.now(), read: false, ...notification }, ...prev]);
@@ -482,19 +499,31 @@ export function AppProvider({ children }) {
 
   const deleteNotification = useCallback((id) => {
     setNotifications(prev => prev.filter(n => n.id !== id));
-  }, []);
+    if (!isDemoMode && user?.id && Number.isInteger(Number(id))) {
+      apiFetch(`/api/notifications/${id}`, { method: 'DELETE' }).catch(() => {});
+    }
+  }, [user?.id]);
 
   const markNotificationRead = useCallback((id) => {
     setNotifications(prev => prev.map(n => n.id === id ? { ...n, read: true } : n));
-  }, []);
+    if (!isDemoMode && user?.id && Number.isInteger(Number(id))) {
+      apiFetch(`/api/notifications/${id}/read`, { method: 'PUT' }).catch(() => {});
+    }
+  }, [user?.id]);
 
   const markAllNotificationsRead = useCallback(() => {
     setNotifications(prev => prev.map(n => ({ ...n, read: true })));
-  }, []);
+    if (!isDemoMode && user?.id) {
+      apiFetch('/api/notifications/read-all', { method: 'PUT' }).catch(() => {});
+    }
+  }, [user?.id]);
 
   const clearNotifications = useCallback(() => {
     setNotifications([]);
-  }, []);
+    if (!isDemoMode && user?.id) {
+      apiFetch('/api/notifications', { method: 'DELETE' }).catch(() => {});
+    }
+  }, [user?.id]);
 
   const toggleFavorite = useCallback((id) => {
     setFavorites(prev => {
@@ -566,11 +595,6 @@ export function AppProvider({ children }) {
   }, []);
 
   const isInCart = useCallback((itemId) => cart.some(c => c.id === itemId), [cart]);
-
-  const unreadMessageCount = useMemo(
-    () => notifications.filter(n => !n.read).length,
-    [notifications],
-  );
 
   const value = useMemo(() => ({
     isLoggedIn, setIsLoggedIn,

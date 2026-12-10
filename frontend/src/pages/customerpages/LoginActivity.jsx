@@ -1,7 +1,8 @@
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Monitor, ShieldCheck, LogOut } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { useApp } from '../../contexts/AppContext';
+import { apiFetch, isDemoMode } from '../../lib/api';
 import SettingsPageHeader from './SettingsPageHeader';
 import LogoutConfirmationModal from '../../components/LogoutConfirmationModal';
 
@@ -19,7 +20,22 @@ export default function LoginActivity() {
   const { user, logout } = useApp();
   const navigate = useNavigate();
   const [logoutConfirmationOpen, setLogoutConfirmationOpen] = useState(false);
+  const [dbActivity, setDbActivity] = useState({ challenges: [], authEvents: [] });
   const signOutButtonRef = useRef(null);
+
+  useEffect(() => {
+    if (isDemoMode) return;
+    apiFetch('/api/user/login-activity')
+      .then(res => (res.ok ? res.json() : null))
+      .then(data => {
+        if (!data) return;
+        setDbActivity({
+          challenges: Array.isArray(data.challenges) ? data.challenges : [],
+          authEvents: Array.isArray(data.authEvents) ? data.authEvents : [],
+        });
+      })
+      .catch(() => {});
+  }, []);
 
   const logEntry = useMemo(() => {
     if (!user?.email) return null;
@@ -101,7 +117,7 @@ export default function LoginActivity() {
             </p>
             <div style={{
               background: 'var(--surface)', borderRadius: 14, border: '1px solid var(--line-1)',
-              padding: 16,
+              padding: 16, marginBottom: 20,
             }}>
               {lastLogin && (
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', paddingBottom: lastLogout ? 12 : 0, borderBottom: lastLogout ? '1px solid var(--line-1)' : 'none' }}>
@@ -115,6 +131,36 @@ export default function LoginActivity() {
                   <span style={{ fontSize: 13, color: 'var(--ink-1)', fontWeight: 600 }}>{lastLogout}</span>
                 </div>
               )}
+            </div>
+          </>
+        )}
+        {dbActivity.challenges.length > 0 && (
+          <>
+            <p style={{ fontSize: 13, fontWeight: 600, color: 'var(--ink-4)', textTransform: 'uppercase', letterSpacing: 0.5, marginBottom: 12 }}>
+              Account Sign-In History
+            </p>
+            <div style={{
+              background: 'var(--surface)', borderRadius: 14, border: '1px solid var(--line-1)',
+              padding: 16, marginBottom: 20,
+            }}>
+              {dbActivity.challenges.slice(0, 10).map((entry, idx) => (
+                <div
+                  key={entry.logId || idx}
+                  style={{
+                    display: 'flex', justifyContent: 'space-between', alignItems: 'center',
+                    padding: '8px 0',
+                    borderBottom: idx < Math.min(dbActivity.challenges.length, 10) - 1 ? '1px solid var(--line-1)' : 'none',
+                  }}
+                >
+                  <div>
+                    <span style={{ fontSize: 13, color: 'var(--ink-1)', fontWeight: 600 }}>Sign-in attempt</span>
+                    {entry.ipAddress && (
+                      <span style={{ fontSize: 12, color: 'var(--ink-4)', marginLeft: 8 }}>IP: {entry.ipAddress}</span>
+                    )}
+                  </div>
+                  <span style={{ fontSize: 12, color: 'var(--ink-3)' }}>{formatTimestamp(entry.createdAt)}</span>
+                </div>
+              ))}
             </div>
           </>
         )}

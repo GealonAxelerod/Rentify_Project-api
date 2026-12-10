@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { Eye, EyeOff, Clock, CheckCircle } from 'lucide-react';
 import SettingsPageHeader from './SettingsPageHeader';
 import { apiFetch, isDemoMode } from '../../lib/api';
@@ -14,6 +14,23 @@ export default function ActivityStatus() {
   const [inputValue, setInputValue] = useState('Online now');
   const [showCustom, setShowCustom] = useState(false);
   const [visibility, setVisibility] = useState('everyone');
+
+  useEffect(() => {
+    if (isDemoMode) return;
+    apiFetch('/api/user/preferences')
+      .then(res => (res.ok ? res.json() : null))
+      .then(data => {
+        const a = data?.activityStatus;
+        if (!a) return;
+        if (a.status) setStatus(a.status);
+        if (a.customMessage) {
+          setCustomMessage(a.customMessage);
+          setInputValue(a.customMessage);
+        }
+        if (a.visibility) setVisibility(a.visibility);
+      })
+      .catch(() => {});
+  }, []);
 
   const handleSave = async () => {
     setError('');

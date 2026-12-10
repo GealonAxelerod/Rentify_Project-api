@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { Bell, Mail, Smartphone, CheckCircle, Clock } from 'lucide-react';
 import SettingsPageHeader from './SettingsPageHeader';
 import { apiFetch, isDemoMode } from '../../lib/api';
@@ -26,6 +26,34 @@ export default function NotificationPrefs() {
     smsRentalUpdates: false,
     smsUrgentOnly: true,
   });
+
+  useEffect(() => {
+    if (isDemoMode) return;
+    apiFetch('/api/user/preferences')
+      .then(res => (res.ok ? res.json() : null))
+      .then(data => {
+        const np = data?.notificationPreferences;
+        if (!np) return;
+        setPrefs(prev => ({
+          pushRentalUpdates: np.pushRentalUpdates ?? prev.pushRentalUpdates,
+          pushMessages: np.pushMessages ?? prev.pushMessages,
+          pushOffers: np.pushOffers ?? prev.pushOffers,
+          pushReminders: np.pushReminders ?? prev.pushReminders,
+          pushPromotions: np.pushPromotions ?? prev.pushPromotions,
+          emailRentalUpdates: np.emailRentalUpdates ?? prev.emailRentalUpdates,
+          emailMessages: np.emailMessages ?? prev.emailMessages,
+          emailOffers: np.emailOffers ?? prev.emailOffers,
+          emailReminders: np.emailReminders ?? prev.emailReminders,
+          emailPromotions: np.emailPromotions ?? prev.emailPromotions,
+          emailWeeklyDigest: np.emailWeeklyDigest ?? prev.emailWeeklyDigest,
+          smsRentalUpdates: np.smsRentalUpdates ?? prev.smsRentalUpdates,
+          smsUrgentOnly: np.smsUrgentOnly ?? prev.smsUrgentOnly,
+        }));
+        if (np.quietHours?.start) setQuietStart(np.quietHours.start);
+        if (np.quietHours?.end) setQuietEnd(np.quietHours.end);
+      })
+      .catch(() => {});
+  }, []);
 
   const handleSave = async () => {
     setError('');

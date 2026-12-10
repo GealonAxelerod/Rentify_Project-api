@@ -38,27 +38,46 @@ public class AuthService : IAuthService
 
     // ── Login ────────────────────────────────────────────────────────────
 
-    public async Task<AuthResponse> LoginAsync(LoginRequest request)
+    public async Task<AuthResponse> LoginAsync(LoginRequest request, string? ipAddress = null)
     {
         var user = await _context.Users.FirstOrDefaultAsync(u => u.Email == request.Email);
         if (user == null)
+        {
+            await RecordChallengeAsync(null, request.Email, ipAddress);
             return Fail();
+        }
 
         // Admin must use the admin login endpoint
         if (user.LoginType == "Admin")
+        {
+            await RecordChallengeAsync(user.UserId, request.Email, ipAddress);
             return Fail();
+        }
 
         if (!VerifyPassword(user, request.Password))
+        {
+            await RecordChallengeAsync(user.UserId, request.Email, ipAddress);
             return Fail();
+        }
 
         // Deactivated by an admin — only an admin can lift the deactivation
         if (!user.IsActive)
+        {
+            await RecordChallengeAsync(user.UserId, request.Email, ipAddress);
             return new AuthResponse { Message = "Your account has been deactivated. Only an administrator can reactivate it." };
+        }
 
         // Mark customer online (staff have no Customer row, so this is a no-op for them)
         var customer = await _context.Customers.FirstOrDefaultAsync(c => c.CustomerId == user.UserId);
         if (customer != null) { customer.Status = true; }
 
+        await _context.ChallengeLogs.AddAsync(new ChallengeLog
+        {
+            UserId = user.UserId,
+            UserName = user.Email,
+            IpAddress = ipAddress,
+            CreatedAt = DateTime.UtcNow
+        });
         await _context.ActivityLogs.AddAsync(new ActivityLog
         {
             UserId = user.UserId,
@@ -72,15 +91,28 @@ public class AuthService : IAuthService
         return BuildToken(user);
     }
 
-    public async Task<AuthResponse> AdminLoginAsync(LoginRequest request)
+    public async Task<AuthResponse> AdminLoginAsync(LoginRequest request, string? ipAddress = null)
     {
         var user = await _context.Users.FirstOrDefaultAsync(u => u.Email == request.Email);
         if (user == null || user.LoginType != "Admin")
+        {
+            await RecordChallengeAsync(user?.UserId, request.Email, ipAddress);
             return new AuthResponse { Message = "Invalid credentials or not an admin account." };
+        }
 
         if (!VerifyPassword(user, request.Password))
+        {
+            await RecordChallengeAsync(user.UserId, request.Email, ipAddress);
             return new AuthResponse { Message = "Invalid credentials or not an admin account." };
+        }
 
+        await _context.ChallengeLogs.AddAsync(new ChallengeLog
+        {
+            UserId = user.UserId,
+            UserName = user.Email,
+            IpAddress = ipAddress,
+            CreatedAt = DateTime.UtcNow
+        });
         await _context.ActivityLogs.AddAsync(new ActivityLog
         {
             UserId = user.UserId,
@@ -92,6 +124,18 @@ public class AuthService : IAuthService
         await _context.SaveChangesAsync();
 
         return BuildToken(user, "Admin login successful.");
+    }
+
+    private async Task RecordChallengeAsync(int? userId, string? email, string? ipAddress)
+    {
+        await _context.ChallengeLogs.AddAsync(new ChallengeLog
+        {
+            UserId = userId,
+            UserName = string.IsNullOrWhiteSpace(email) ? null : email.Trim(),
+            IpAddress = ipAddress,
+            CreatedAt = DateTime.UtcNow
+        });
+        await _context.SaveChangesAsync();
     }
 
     public async Task LogoutAsync(int userId)
@@ -141,18 +185,13 @@ public class AuthService : IAuthService
         await _context.ActivityLogs.AddAsync(new ActivityLog
         {
             UserId = user.UserId,
-            Action = "AccountDeletion",
+            Action = string.IsNullOrWhiteSpace(request.Reason)
+                ? "AccountDeletion"
+                : $"AccountDeletion: {request.Reason.Trim()}",
             EntityType = "User",
             EntityId = user.UserId,
             OccurredAt = DateTime.UtcNow
         });
-        if (request.Reason != null)
-            await _context.ChatHistories.AddAsync(new ChatHistory
-            {
-                UserId = user.UserId,
-                Action = $"Account deleted: {request.Reason}",
-                CreatedAt = DateTime.UtcNow
-            });
 
         var customer = await _context.Customers.FirstOrDefaultAsync(c => c.CustomerId == userId);
         if (customer != null) customer.Status = false;

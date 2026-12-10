@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react';
 import { ShieldCheck, QrCode, Smartphone, MessageSquare, CheckCircle } from 'lucide-react';
 import SettingsPageHeader from './SettingsPageHeader';
+import { apiFetch, isDemoMode } from '../../lib/api';
 
 const STORAGE_KEY = 'rentify_2fa_prefs';
 
@@ -17,10 +18,30 @@ export default function TwoFactorAuth() {
   const [method, setMethod] = useState(() => readPrefs()?.method ?? 'app');
 
   useEffect(() => {
+    if (isDemoMode) return;
+    apiFetch('/api/user/preferences')
+      .then(res => (res.ok ? res.json() : null))
+      .then(data => {
+        const tf = data?.twoFactor;
+        if (!tf) return;
+        if (typeof tf.enabled === 'boolean') setEnabled(tf.enabled);
+        if (tf.method) setMethod(tf.method);
+      })
+      .catch(() => {});
+  }, []);
+
+  const persistTwoFactor = (nextEnabled, nextMethod) => {
     try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify({ enabled, method }));
+      localStorage.setItem(STORAGE_KEY, JSON.stringify({ enabled: nextEnabled, method: nextMethod }));
     } catch { /* storage unavailable */ }
-  }, [enabled, method]);
+    if (!isDemoMode) {
+      apiFetch('/api/user/two-factor', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ enabled: nextEnabled, method: nextMethod }),
+      }).catch(() => {});
+    }
+  };
 
   return (
     <div className="page settings-page" style={{ minHeight: '100vh', background: 'var(--surface-2)' }}>
@@ -54,7 +75,11 @@ export default function TwoFactorAuth() {
                 role="switch"
                 aria-checked={enabled}
                 aria-label="Toggle two-factor authentication"
-                onClick={() => setEnabled(!enabled)}
+                onClick={() => {
+                  const next = !enabled;
+                  setEnabled(next);
+                  persistTwoFactor(next, method);
+                }}
                 style={{
                   width: 52, height: 30, borderRadius: 15, position: 'relative',
                   background: enabled ? 'linear-gradient(135deg, #3978D5, #73A7E5)' : 'var(--line-1)',
@@ -81,7 +106,10 @@ export default function TwoFactorAuth() {
             ].map(({ id, icon: Icon, title, desc }) => (
               <button
                 key={id}
-                onClick={() => setMethod(id)}
+                onClick={() => {
+                  setMethod(id);
+                  persistTwoFactor(enabled, id);
+                }}
                 style={{
                   width: '100%', display: 'flex', alignItems: 'center', gap: 12,
                   padding: 14, borderRadius: 12, marginBottom: 10, textAlign: 'left',

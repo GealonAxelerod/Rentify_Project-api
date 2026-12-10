@@ -28,7 +28,7 @@ export default function SubmitRequest() {
     input.multiple = true;
     input.onchange = (e) => {
       const files = Array.from(e.target.files || []);
-      setAttachments(prev => [...prev, ...files.map(f => ({ name: f.name, size: f.size }))]);
+      setAttachments(prev => [...prev, ...files.map(f => ({ file: f, name: f.name, size: f.size }))]);
     };
     input.click();
   };
@@ -52,11 +52,26 @@ export default function SubmitRequest() {
     setSending(true);
     try {
       if (!isDemoMode) {
-        const response = await apiFetch('/api/support/requests', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ category, subject, message }),
-        });
+        let response;
+        if (attachments.length > 0) {
+          const formData = new FormData();
+          formData.append('category', category);
+          formData.append('subject', subject);
+          formData.append('message', message);
+          attachments.forEach(att => {
+            if (att.file) formData.append('attachments', att.file);
+          });
+          response = await apiFetch('/api/support/requests/with-attachments', {
+            method: 'POST',
+            body: formData,
+          });
+        } else {
+          response = await apiFetch('/api/support/requests', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ category, subject, message }),
+          });
+        }
         if (!response.ok) {
           throw new Error(await getApiErrorMessage(response, 'Failed to send request.'));
         }

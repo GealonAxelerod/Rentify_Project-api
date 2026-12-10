@@ -24,6 +24,217 @@ public class UserController : ControllerBase
 
     public UserController(AppDbContext context) => _context = context;
 
+    /// <summary>GET /api/user/preferences — load all saved preference sections for the caller.</summary>
+    [HttpGet("preferences")]
+    public async Task<IActionResult> GetPreferences()
+    {
+        if (!int.TryParse(User.FindFirst(JwtRegisteredClaimNames.Sub)?.Value, out var userId))
+            return Unauthorized();
+
+        var prefs = await _context.UserPreferences.AsNoTracking().FirstOrDefaultAsync(p => p.UserId == userId);
+        return Ok(new
+        {
+            activityStatus = prefs == null ? null : new
+            {
+                status = prefs.ActivityStatus,
+                customMessage = prefs.ActivityStatusMessage,
+                visibility = prefs.ActivityStatusVisibility
+            },
+            dataPermissions = prefs == null ? null : new
+            {
+                usageAnalytics = prefs.UsageAnalytics,
+                crashReporting = prefs.CrashReporting,
+                personalizedExperience = prefs.PersonalizedExperience,
+                marketingEmails = prefs.MarketingEmails,
+                thirdPartySharing = prefs.ThirdPartySharing,
+                locationTracking = prefs.LocationTracking,
+                contactSync = prefs.ContactSync
+            },
+            notificationPreferences = prefs == null ? null : new
+            {
+                pushRentalUpdates = prefs.PushRentalUpdates,
+                pushMessages = prefs.PushMessages,
+                pushOffers = prefs.PushOffers,
+                pushReminders = prefs.PushReminders,
+                pushPromotions = prefs.PushPromotions,
+                emailRentalUpdates = prefs.EmailRentalUpdates,
+                emailMessages = prefs.EmailMessages,
+                emailOffers = prefs.EmailOffers,
+                emailReminders = prefs.EmailReminders,
+                emailPromotions = prefs.EmailPromotions,
+                emailWeeklyDigest = prefs.EmailWeeklyDigest,
+                smsRentalUpdates = prefs.SmsRentalUpdates,
+                smsUrgentOnly = prefs.SmsUrgentOnly,
+                quietHours = new { start = prefs.QuietHoursStart, end = prefs.QuietHoursEnd }
+            },
+            privacySettings = prefs == null ? null : new
+            {
+                profileVisibility = prefs.ProfileVisibility,
+                showRentalHistory = prefs.ShowRentalHistory,
+                showReviews = prefs.ShowReviews,
+                showFavorites = prefs.ShowFavorites,
+                showLocation = prefs.ShowLocation,
+                allowMessagesFrom = prefs.AllowMessagesFrom,
+                activityStatus = prefs.PrivacyActivityStatus,
+                searchIndexing = prefs.PrivacySearchIndexing,
+                analyticsTracking = prefs.PrivacyAnalyticsTracking,
+                personalizedAds = prefs.PrivacyPersonalizedAds
+            },
+            twoFactor = prefs == null ? null : new
+            {
+                enabled = prefs.TwoFactorEnabled,
+                method = prefs.TwoFactorMethod
+            }
+        });
+    }
+
+    /// <summary>PUT /api/user/two-factor — persist two-factor auth preferences.</summary>
+    [HttpPut("two-factor")]
+    public async Task<IActionResult> UpdateTwoFactor([FromBody] TwoFactorRequest request)
+    {
+        if (!ModelState.IsValid) return BadRequest(ModelState);
+        if (!int.TryParse(User.FindFirst(JwtRegisteredClaimNames.Sub)?.Value, out var userId))
+            return Unauthorized();
+
+        var method = string.IsNullOrWhiteSpace(request.Method) ? "app" : request.Method.Trim().ToLowerInvariant();
+        if (method != "app" && method != "sms")
+            return BadRequest(new { error = "Two-factor method must be 'app' or 'sms'." });
+
+        var prefs = await GetOrCreatePreferencesAsync(userId);
+        prefs.TwoFactorEnabled = request.Enabled;
+        prefs.TwoFactorMethod = method;
+        await _context.SaveChangesAsync();
+
+        return Ok(new { message = "Two-factor settings updated.", enabled = prefs.TwoFactorEnabled, method = prefs.TwoFactorMethod });
+    }
+
+    /// <summary>GET /api/user/login-activity — returns recent sign-in challenges &amp; activity for the caller.</summary>
+    [HttpGet("login-activity")]
+    public async Task<IActionResult> GetLoginActivity()
+    {
+        if (!int.TryParse(User.FindFirst(JwtRegisteredClaimNames.Sub)?.Value, out var userId))
+            return Unauthorized();
+
+        var challenges = await _context.ChallengeLogs
+            .AsNoTracking()
+            .Where(c => c.UserId == userId)
+            .OrderByDescending(c => c.CreatedAt)
+            .Take(20)
+            .Select(c => new
+            {
+                c.LogId,
+                c.UserName,
+                c.IpAddress,
+                c.CreatedAt
+            })
+            .ToListAsync();
+
+        var authEvents = await _context.ActivityLogs
+            .AsNoTracking()
+            .Where(a => a.UserId == userId && (a.Action == "Login" || a.Action == "Logout" || a.Action == "AdminLogin"))
+            .OrderByDescending(a => a.OccurredAt)
+            .Take(20)
+            .Select(a => new
+            {
+                a.LogId,
+                a.Action,
+                a.OccurredAt
+            })
+            .ToListAsync();
+
+        return Ok(new { challenges, authEvents });
+    }
+
+    /// <summary>GET /api/user/payment-methods — list saved payment methods for the caller.</summary>
+    [HttpGet("payment-methods")]
+    public async Task<IActionResult> GetPaymentMethods()
+    {
+        if (!int.TryParse(User.FindFirst(JwtRegisteredClaimNames.Sub)?.Value, out var userId))
+            return Unauthorized();
+
+        var methods = await _context.PaymentMethods
+            .AsNoTracking()
+            .Where(pm => pm.UserId == userId)
+            .OrderByDescending(pm => pm.IsDefault)
+            .ThenByDescending(pm => pm.MethodId)
+            .Select(pm => new
+            {
+                pm.MethodId,
+                pm.Provider,
+                pm.ExternalReference,
+                pm.IsDefault
+            })
+            .ToListAsync();
+
+        return Ok(new { paymentMethods = methods });
+    }
+
+    /// <summary>POST /api/user/payment-methods — save a payment method for the caller.</summary>
+    [HttpPost("payment-methods")]
+    public async Task<IActionResult> AddPaymentMethod([FromBody] CreatePaymentMethodRequest request)
+    {
+        if (!ModelState.IsValid) return BadRequest(ModelState);
+        if (!int.TryParse(User.FindFirst(JwtRegisteredClaimNames.Sub)?.Value, out var userId))
+            return Unauthorized();
+
+        if (request.IsDefault)
+        {
+            var existing = await _context.PaymentMethods.Where(pm => pm.UserId == userId && pm.IsDefault).ToListAsync();
+            foreach (var pm in existing) pm.IsDefault = false;
+        }
+
+        var method = new PaymentMethod
+        {
+            UserId = userId,
+            Provider = request.Provider.Trim(),
+            ExternalReference = request.ExternalReference?.Trim(),
+            IsDefault = request.IsDefault
+        };
+        _context.PaymentMethods.Add(method);
+        await _context.SaveChangesAsync();
+
+        return Created($"/api/user/payment-methods/{method.MethodId}", new
+        {
+            method.MethodId,
+            method.Provider,
+            method.ExternalReference,
+            method.IsDefault
+        });
+    }
+
+    /// <summary>PUT /api/user/payment-methods/{id}/default — set a saved payment method as default.</summary>
+    [HttpPut("payment-methods/{id:int}/default")]
+    public async Task<IActionResult> SetDefaultPaymentMethod(int id)
+    {
+        if (!int.TryParse(User.FindFirst(JwtRegisteredClaimNames.Sub)?.Value, out var userId))
+            return Unauthorized();
+
+        var target = await _context.PaymentMethods.FirstOrDefaultAsync(pm => pm.MethodId == id && pm.UserId == userId);
+        if (target == null) return NotFound();
+
+        var others = await _context.PaymentMethods.Where(pm => pm.UserId == userId && pm.MethodId != id && pm.IsDefault).ToListAsync();
+        foreach (var pm in others) pm.IsDefault = false;
+        target.IsDefault = true;
+        await _context.SaveChangesAsync();
+
+        return NoContent();
+    }
+
+    /// <summary>DELETE /api/user/payment-methods/{id} — remove a saved payment method.</summary>
+    [HttpDelete("payment-methods/{id:int}")]
+    public async Task<IActionResult> DeletePaymentMethod(int id)
+    {
+        if (!int.TryParse(User.FindFirst(JwtRegisteredClaimNames.Sub)?.Value, out var userId))
+            return Unauthorized();
+
+        var target = await _context.PaymentMethods.FirstOrDefaultAsync(pm => pm.MethodId == id && pm.UserId == userId);
+        if (target == null) return NotFound();
+
+        _context.PaymentMethods.Remove(target);
+        await _context.SaveChangesAsync();
+        return NoContent();
+    }
+
     /// <summary>PUT /api/user/activity-status — toggle the online/offline status.</summary>
     [HttpPut("activity-status")]
     public async Task<IActionResult> UpdateActivityStatus([FromBody] ActivityStatusRequest request)

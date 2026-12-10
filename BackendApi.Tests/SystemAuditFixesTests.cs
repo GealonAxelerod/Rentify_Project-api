@@ -100,7 +100,7 @@ public class SystemAuditFixesTests
     }
 
     [Fact]
-    public async Task UserPreferences_AndTwoFactor_AndPaymentMethods_PersistAndLoad()
+    public async Task UserPreferences_AndTwoFactor_PersistAndLoad()
     {
         await using var db = CreateDbContext();
         db.Users.Add(new User { UserId = 7, Email = "prefs@rentify.local", PasswordHash = "h", LoginType = "User", IsActive = true });
@@ -115,16 +115,11 @@ public class SystemAuditFixesTests
         };
 
         await controller.UpdateTwoFactor(new TwoFactorRequest { Enabled = true, Method = "sms" });
-        await controller.AddPaymentMethod(new CreatePaymentMethodRequest { Provider = "GCash", ExternalReference = "0917***1234", IsDefault = true });
 
         var prefs = await db.UserPreferences.FirstOrDefaultAsync(p => p.UserId == 7);
         Assert.NotNull(prefs);
         Assert.True(prefs!.TwoFactorEnabled);
         Assert.Equal("sms", prefs.TwoFactorMethod);
-
-        var methods = await db.PaymentMethods.Where(pm => pm.UserId == 7).ToListAsync();
-        Assert.Single(methods);
-        Assert.Equal("GCash", methods[0].Provider);
     }
 
     [Fact]

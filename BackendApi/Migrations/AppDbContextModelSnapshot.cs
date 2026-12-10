@@ -478,37 +478,6 @@ namespace Rentify_Project_api.Migrations
                         });
                 });
 
-            modelBuilder.Entity("Rentify_Project_api.Models.PaymentMethod", b =>
-                {
-                    b.Property<int>("MethodId")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("int");
-
-                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("MethodId"));
-
-                    b.Property<string>("ExternalReference")
-                        .HasMaxLength(255)
-                        .HasColumnType("nvarchar(255)");
-
-                    b.Property<bool>("IsDefault")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("bit")
-                        .HasDefaultValue(false);
-
-                    b.Property<string>("Provider")
-                        .HasMaxLength(255)
-                        .HasColumnType("nvarchar(255)");
-
-                    b.Property<int>("UserId")
-                        .HasColumnType("int");
-
-                    b.HasKey("MethodId");
-
-                    b.HasIndex("UserId");
-
-                    b.ToTable("PaymentMethods");
-                });
-
             modelBuilder.Entity("Rentify_Project_api.Models.Refund", b =>
                 {
                     b.Property<int>("RefundId")
@@ -809,35 +778,6 @@ namespace Rentify_Project_api.Migrations
                     b.HasIndex("UserId");
 
                     b.ToTable("StaffApplications");
-                });
-
-            modelBuilder.Entity("Rentify_Project_api.Models.StaffAssignment", b =>
-                {
-                    b.Property<int>("AssignmentId")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("int");
-
-                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("AssignmentId"));
-
-                    b.Property<bool>("Active")
-                        .HasColumnType("bit");
-
-                    b.Property<DateTime?>("ActiveAt")
-                        .HasColumnType("datetime2");
-
-                    b.Property<int>("ListingId")
-                        .HasColumnType("int");
-
-                    b.Property<int>("UserId")
-                        .HasColumnType("int");
-
-                    b.HasKey("AssignmentId");
-
-                    b.HasIndex("ListingId");
-
-                    b.HasIndex("UserId");
-
-                    b.ToTable("StaffAssignments");
                 });
 
             modelBuilder.Entity("Rentify_Project_api.Models.SupportRequest", b =>
@@ -1236,17 +1176,6 @@ namespace Rentify_Project_api.Migrations
                     b.Navigation("Rental");
                 });
 
-            modelBuilder.Entity("Rentify_Project_api.Models.PaymentMethod", b =>
-                {
-                    b.HasOne("Rentify_Project_api.Models.User", "User")
-                        .WithMany("PaymentMethods")
-                        .HasForeignKey("UserId")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired();
-
-                    b.Navigation("User");
-                });
-
             modelBuilder.Entity("Rentify_Project_api.Models.Refund", b =>
                 {
                     b.HasOne("Rentify_Project_api.Models.Payment", "Payment")
@@ -1399,25 +1328,6 @@ namespace Rentify_Project_api.Migrations
                     b.Navigation("Reviewer");
                 });
 
-            modelBuilder.Entity("Rentify_Project_api.Models.StaffAssignment", b =>
-                {
-                    b.HasOne("Rentify_Project_api.Models.Listing", "Listing")
-                        .WithMany("StaffAssignments")
-                        .HasForeignKey("ListingId")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired();
-
-                    b.HasOne("Rentify_Project_api.Models.User", "StaffUser")
-                        .WithMany("StaffAssignments")
-                        .HasForeignKey("UserId")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired();
-
-                    b.Navigation("Listing");
-
-                    b.Navigation("StaffUser");
-                });
-
             modelBuilder.Entity("Rentify_Project_api.Models.SupportRequest", b =>
                 {
                     b.HasOne("Rentify_Project_api.Models.User", "User")
@@ -1458,8 +1368,6 @@ namespace Rentify_Project_api.Migrations
                     b.Navigation("Rentals");
 
                     b.Navigation("StaffApplications");
-
-                    b.Navigation("StaffAssignments");
                 });
 
             modelBuilder.Entity("Rentify_Project_api.Models.NotificationType", b =>
@@ -1508,8 +1416,6 @@ namespace Rentify_Project_api.Migrations
 
                     b.Navigation("OwnedListings");
 
-                    b.Navigation("PaymentMethods");
-
                     b.Navigation("Preferences");
 
                     b.Navigation("ReceivedMessages");
@@ -1523,8 +1429,6 @@ namespace Rentify_Project_api.Migrations
                     b.Navigation("Staff");
 
                     b.Navigation("StaffApplications");
-
-                    b.Navigation("StaffAssignments");
 
                     b.Navigation("StatusHistory");
 

@@ -28,14 +28,12 @@ public class User
     public ICollection<Category>? Categories { get; set; }
     public ICollection<Listing>? OwnedListings { get; set; }
     public ICollection<Listing>? ApprovedListings { get; set; }
-    public ICollection<PaymentMethod>? PaymentMethods { get; set; }
     public ICollection<Message>? SentMessages { get; set; }
     public ICollection<Message>? ReceivedMessages { get; set; }
     public ICollection<Review>? Reviews { get; set; }
     public ICollection<RentalStatusHistory>? StatusHistory { get; set; }
     public ICollection<RentalCancellation>? RentalCancellations { get; set; }
     public ICollection<StaffApplication>? StaffApplications { get; set; }
-    public ICollection<StaffAssignment>? StaffAssignments { get; set; }
     public ICollection<ListingApproval>? ListingApprovals { get; set; }
     public ICollection<Notification>? Notifications { get; set; }
     public ICollection<ActivityLog>? ActivityLogs { get; set; }

@@ -47,16 +47,6 @@ public class UsersController : ControllerBase
         return Ok(listings);
     }
 
-    /// <summary>Get payment methods for a user.</summary>
-    [HttpGet("{id}/payment-methods")]
-    public async Task<IActionResult> GetPaymentMethods(int id)
-    {
-        var methods = await _context.PaymentMethods
-            .Where(pm => pm.UserId == id)
-            .ToListAsync();
-        return Ok(methods);
-    }
-
     /// <summary>Get activity log for a user.</summary>
     [HttpGet("{id}/activity")]
     public async Task<IActionResult> GetActivity(int id)

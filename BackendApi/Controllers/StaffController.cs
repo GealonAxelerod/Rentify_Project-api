@@ -54,35 +54,6 @@ public class StaffController : ControllerBase
     // ApplicantPasswordHash, so applications must come from the auth routes
     // that store it — POST /api/auth/register-staff and /api/auth/apply-staff.
 
-    /// <summary>Get all staff assignments.</summary>
-    [Authorize("AdminOnly")]
-    [HttpGet("assignments")]
-    public async Task<IActionResult> GetAssignments()
-    {
-        var assignments = await _context.StaffAssignments
-            .Include(a => a.StaffUser)
-            .Include(a => a.Listing)
-            .ToListAsync();
-        return Ok(assignments);
-    }
-
-    /// <summary>Assign staff to a listing.</summary>
-    [Authorize("AdminOnly")]
-    [HttpPost("assignments")]
-    public async Task<IActionResult> Assign([FromBody] CreateStaffAssignmentRequest request)
-    {
-        var assignment = new StaffAssignment
-        {
-            UserId = request.UserId,
-            ListingId = request.ListingId,
-            Active = request.Active,
-            ActiveAt = request.Active ? DateTime.UtcNow : null
-        };
-        _context.StaffAssignments.Add(assignment);
-        await _context.SaveChangesAsync();
-        return Ok(assignment);
-    }
-
     // ── Staff workspace read endpoints (AdminOrStaff) ────────────────────
 
     /// <summary>

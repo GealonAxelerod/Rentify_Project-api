@@ -27,12 +27,10 @@ public class AppDbContext : DbContext
 
     // ─── Money ───────────────────────────────────────────────────────────
     public DbSet<Payment> Payments => Set<Payment>();
-    public DbSet<PaymentMethod> PaymentMethods => Set<PaymentMethod>();
     public DbSet<Refund> Refunds => Set<Refund>();
 
     // ─── Staff ───────────────────────────────────────────────────────────
     public DbSet<StaffApplication> StaffApplications => Set<StaffApplication>();
-    public DbSet<StaffAssignment> StaffAssignments => Set<StaffAssignment>();
     public DbSet<ListingApproval> ListingApprovals => Set<ListingApproval>();
 
     // ─── Communication ───────────────────────────────────────────────────
@@ -288,20 +286,6 @@ public class AppDbContext : DbContext
         });
         #endregion
 
-        #region PaymentMethod
-        modelBuilder.Entity<PaymentMethod>(entity =>
-        {
-            entity.HasKey(pm => pm.MethodId);
-            entity.Property(pm => pm.Provider).HasMaxLength(255);
-            entity.Property(pm => pm.ExternalReference).HasMaxLength(255);
-            entity.Property(pm => pm.IsDefault).HasDefaultValue(false);
-            entity.HasOne(pm => pm.User)
-                  .WithMany(u => u.PaymentMethods)
-                  .HasForeignKey(pm => pm.UserId)
-                  .OnDelete(DeleteBehavior.Restrict); // Keep stored payment tokens on user removal
-        });
-        #endregion
-
         #region StaffApplication
         modelBuilder.Entity<StaffApplication>(entity =>
         {
@@ -326,21 +310,6 @@ public class AppDbContext : DbContext
                   .HasForeignKey(sa => sa.ReviewedBy)
                   .OnDelete(DeleteBehavior.Restrict)
                   .IsRequired(false);
-        });
-        #endregion
-
-        #region StaffAssignment
-        modelBuilder.Entity<StaffAssignment>(entity =>
-        {
-            entity.HasKey(sas => sas.AssignmentId);
-            entity.HasOne(sas => sas.StaffUser)
-                  .WithMany(u => u.StaffAssignments)
-                  .HasForeignKey(sas => sas.UserId)
-                  .OnDelete(DeleteBehavior.Restrict); // Assignment history must survive user removal
-            entity.HasOne(sas => sas.Listing)
-                  .WithMany(l => l.StaffAssignments)
-                  .HasForeignKey(sas => sas.ListingId)
-                  .OnDelete(DeleteBehavior.Restrict);
         });
         #endregion
 

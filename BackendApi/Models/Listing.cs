@@ -20,6 +20,5 @@ public class Listing
     public ICollection<ListingImage>? Images { get; set; }
     public ICollection<Rental>? Rentals { get; set; }
     public ICollection<StaffApplication>? StaffApplications { get; set; }
-    public ICollection<StaffAssignment>? StaffAssignments { get; set; }
     public ICollection<ListingApproval>? Approvals { get; set; }
 }

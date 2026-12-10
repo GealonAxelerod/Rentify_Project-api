@@ -53,6 +53,7 @@ export default function StaffListings() {
   const [addError, setAddError]   = useState('')
   const [editingItem, setEditingItem] = useState(null)
   const [editForm, setEditForm]   = useState({ title: '', owner: '', price: '', pricePeriod: '/day', categoryId: '' })
+  const [editImages, setEditImages] = useState([])
   const [savingEdit, setSavingEdit] = useState(false)
   const [editError, setEditError] = useState('')
 
@@ -208,6 +209,7 @@ export default function StaffListings() {
       pricePeriod: item.pricePeriod || '/day',
       categoryId: item.categoryId ? String(item.categoryId) : '',
     })
+    setEditImages([])
     setEditError('')
   }
 
@@ -232,10 +234,32 @@ export default function StaffListings() {
       })
       if (!res.ok) throw new Error(await getApiErrorMessage(res, 'Failed to update listing'))
       const updated = await res.json()
-      setRows(prev => prev.map(r => (r.id === editingItem.id ? { ...r, ...updated, status: deriveStatus(updated) } : r)))
+
+      let newImageUrl = null
+      if (editImages.length > 0) {
+        const fd = new FormData()
+        editImages.forEach(file => fd.append('files', file))
+        const imgRes = await apiFetch(`/api/listings/${editingItem.id}/images`, {
+          method: 'POST',
+          body: fd,
+        })
+        if (imgRes.ok) {
+          const uploaded = await imgRes.json()
+          if (Array.isArray(uploaded) && uploaded.length > 0) {
+            newImageUrl = uploaded[0].imageUrl
+          }
+        }
+      }
+
+      setRows(prev => prev.map(r => (
+        r.id === editingItem.id
+          ? { ...r, ...updated, status: deriveStatus(updated), ...(newImageUrl ? { imageUrl: newImageUrl } : {}) }
+          : r
+      )))
       if (refreshItems) refreshItems()
       broadcastListingsSync()
       setEditingItem(null)
+      setEditImages([])
     } catch (err) {
       setEditError(err.message || 'Failed to update listing')
     } finally {
@@ -455,6 +479,36 @@ export default function StaffListings() {
                     style={{ width: '100%', padding: '8px 10px', borderRadius: 6, border: '1.5px solid var(--border)', background: 'var(--surface)', color: 'var(--ink-1)', fontSize: 13, boxSizing: 'border-box' }}
                   />
                 </div>
+              </div>
+              <div style={{ marginBottom: 14 }}>
+                <label style={{ display: 'block', fontSize: 13, color: 'var(--ink-2)', marginBottom: 6 }}>
+                  Change Image <span style={{ color: 'var(--ink-4)', fontWeight: 400 }}>(jpeg, png, webp, gif)</span>
+                </label>
+                {editingItem.imageUrl && (
+                  <div style={{ marginBottom: 8 }}>
+                    <img
+                      src={editingItem.imageUrl}
+                      alt={editingItem.title || 'Current listing'}
+                      style={{ width: 64, height: 64, objectFit: 'cover', borderRadius: 6, border: '1px solid var(--border)' }}
+                    />
+                  </div>
+                )}
+                <input
+                  type="file"
+                  accept="image/jpeg,image/png,image/webp,image/gif"
+                  multiple
+                  onChange={e => setEditImages(Array.from(e.target.files || []))}
+                  style={{ display: 'block', fontSize: 13, color: 'var(--ink-2)', width: '100%' }}
+                />
+                {editImages.length > 0 && (
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginTop: 8 }}>
+                    {editImages.map((file, i) => (
+                      <span key={i} style={{ fontSize: 12, background: 'var(--surface-2, #1e293b)', color: 'var(--ink-3)', borderRadius: 4, padding: '2px 8px' }}>
+                        {file.name}
+                      </span>
+                    ))}
+                  </div>
+                )}
               </div>
               {editError && <p style={{ color: '#DC2626', fontSize: 13, marginBottom: 10 }}>{editError}</p>}
               <div className="rentals-review-actions">

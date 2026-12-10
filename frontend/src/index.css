@@ -728,6 +728,12 @@ h3 { font-size: 17px; font-weight: 600; }
 .item-card-availability { position: absolute; top: 10px; left: 10px; padding: 5px 9px; border-radius: 999px; color: #FFFFFF; background: var(--primary); font-size: 12px; font-weight: 700; }
 .item-card-availability.rented { color: #FFFFFF; background: #D97706; }
 .item-card-availability.unavailable { color: var(--ink-1); background: var(--surface); }
+
+/* Hide native browser password reveal/clear icons so custom toggle buttons don't duplicate */
+input[type="password"]::-ms-reveal,
+input[type="password"]::-ms-clear {
+  display: none;
+}
 .item-card-favorite { position: absolute; top: 8px; right: 8px; z-index: 2; display: grid; width: 34px; height: 34px; place-items: center; border: 1px solid var(--border); border-radius: 50%; color: var(--primary); background: var(--surface); }
 .item-card-favorite:hover { color: var(--highlight); background: var(--content-bg); }
 .item-card-favorite:focus-visible,

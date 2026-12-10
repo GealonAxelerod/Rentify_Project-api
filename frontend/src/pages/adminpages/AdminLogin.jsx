@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import PasswordStrengthIndicator from '../../components/PasswordStrengthIndicator'
 import { Eye, EyeOff, LockKeyhole, LogIn, Mail } from 'lucide-react'
 import { Link, Navigate } from 'react-router-dom'
 import { useAdmin } from '../../contexts/AdminContext'
@@ -77,6 +78,7 @@ export default function AdminLogin() {
               {showPassword ? <EyeOff /> : <Eye />}
             </button>
           </div>
+          <PasswordStrengthIndicator password={password} />
         </div>
 
         {error && <div className="auth-error" role="alert">{error}</div>}

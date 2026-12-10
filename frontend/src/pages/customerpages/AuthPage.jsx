@@ -1,4 +1,5 @@
 import { useState, useRef, useEffect } from 'react'
+import PasswordStrengthIndicator from '../../components/PasswordStrengthIndicator'
 import { Eye, EyeOff, LockKeyhole, Mail, SendHorizonal, ShieldCheck, UserRound, UserPlus, LogIn } from 'lucide-react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { useApp } from '../../contexts/AppContext'
@@ -244,6 +245,7 @@ export default function AuthPage() {
                   {showPassword ? <EyeOff /> : <Eye />}
                 </button>
               </div>
+              <PasswordStrengthIndicator password={password} />
             </div>
 
             <div className="auth-options">
@@ -354,6 +356,7 @@ export default function AuthPage() {
                   {showPassword ? <EyeOff /> : <Eye />}
                 </button>
               </div>
+              <PasswordStrengthIndicator password={password} />
             </div>
 
             <div className="auth-field">

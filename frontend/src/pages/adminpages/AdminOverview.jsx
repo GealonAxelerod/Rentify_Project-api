@@ -287,10 +287,6 @@ export default function AdminOverview() {
             )}
           </div>
           <span className="ov-date">{today()}</span>
-          <button className="ov-add-btn" onClick={() => navigate('/admin/items')}>
-            <Plus size={16} />
-            Add Item
-          </button>
         </div>
       </div>
 
@@ -479,10 +475,6 @@ export default function AdminOverview() {
               })
             )}
           </div>
-          <button className="ov-add-listing-btn" onClick={() => navigate('/admin/items')}>
-            <Plus size={15} />
-            Add new item
-          </button>
         </div>
 
         {/* Earnings chart */}

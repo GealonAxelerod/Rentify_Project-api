@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import PasswordStrengthIndicator from '../../components/PasswordStrengthIndicator';
 import { KeyRound, LockKeyhole, LogIn, Mail, UserRound, UserPlus } from 'lucide-react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { useApp } from '../../contexts/AppContext';
@@ -93,6 +94,7 @@ export default function OwnerAuthPage() {
               required
             />
           </div>
+          <PasswordStrengthIndicator password={password} />
         </div>
 
         <div className="auth-field">
@@ -112,6 +114,7 @@ export default function OwnerAuthPage() {
               required
             />
           </div>
+          <PasswordStrengthIndicator password={password} />
         </div>
 
         {isSetup && (

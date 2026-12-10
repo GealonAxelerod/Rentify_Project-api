@@ -426,7 +426,7 @@ export function AppProvider({ children }) {
     return resolvedUser;
   }, []);
 
-  const updateUser = useCallback((updates) => {
+  const updateUser = useCallback(async (updates) => {
     setUser(prev => {
       const next = { ...(prev || {}), ...updates };
       if (localStorage.getItem('rentify_user')) {
@@ -437,6 +437,35 @@ export function AppProvider({ children }) {
       return next;
     });
     if (!isDemoMode) {
+      if (updates && ('phone' in updates || 'name' in updates || 'email' in updates)) {
+        try {
+          const payload = {};
+          if (updates.name !== undefined) payload.fullName = updates.name;
+          if (updates.email !== undefined) payload.email = updates.email;
+          if (updates.phone !== undefined) payload.phone = updates.phone;
+          const res = await apiFetch('/api/auth/profile', {
+            method: 'PUT',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(payload),
+          });
+          if (res.ok) {
+            const data = await res.json();
+            if (data?.user) {
+              setUser(prev => {
+                const merged = { ...(prev || {}), ...data.user };
+                if (localStorage.getItem('rentify_user')) {
+                  localStorage.setItem('rentify_user', JSON.stringify(merged));
+                } else if (sessionStorage.getItem('rentify_user')) {
+                  sessionStorage.setItem('rentify_user', JSON.stringify(merged));
+                }
+                return merged;
+              });
+            }
+          }
+        } catch (err) {
+          console.error('Failed to sync profile update:', err);
+        }
+      }
       refreshItems();
       if (typeof BroadcastChannel !== 'undefined') {
         const ch = new BroadcastChannel('rentify_listings_sync');

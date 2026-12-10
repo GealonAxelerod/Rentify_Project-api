@@ -139,10 +139,24 @@ export default function Profile() {
       {/* Stats */}
       <div className="profile-stats" aria-label="Rental and favorite totals">
         {[
-          { label: 'Rentals', value: stats.rentalsCount.toString(), icon: CalendarDays },
-          { label: 'Favorites', value: stats.favoritesCount.toString(), icon: Heart },
+          { label: 'Rentals', value: stats.rentalsCount.toString(), icon: CalendarDays, to: '/my-rentals' },
+          { label: 'Favorites', value: stats.favoritesCount.toString(), icon: Heart, to: '/favorites' },
         ].map(stat => (
-          <article className="profile-stat-card" key={stat.label}>
+          <article
+            className="profile-stat-card"
+            key={stat.label}
+            role="button"
+            tabIndex={0}
+            onClick={() => navigate(stat.to)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' || e.key === ' ') {
+                e.preventDefault();
+                navigate(stat.to);
+              }
+            }}
+            style={{ cursor: 'pointer' }}
+            aria-label={`View ${stat.label}`}
+          >
             <div className="profile-stat-content">
               <span className="profile-stat-icon"><stat.icon size={20} aria-hidden="true" /></span>
               <div className="profile-stat-copy">

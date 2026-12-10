@@ -35,42 +35,46 @@ export default function StaffProfile() {
 
   return (
     <div className="ap-root">
-      <div className="ap-header">
-        <div>
-          <h1 className="ap-title">Staff Profile</h1>
-          <p className="ap-subtitle">Your account credentials and details.</p>
-        </div>
-        <button className="ap-back-btn" onClick={() => navigate('/staff')}>
-          <ArrowLeft size={16} /> Back to Dashboard
-        </button>
-      </div>
-
-      <div className="ap-card">
-        {/* ── Profile identity ── */}
-        <div className="ap-identity">
-          <div className="ap-avatar">{avatar}</div>
-          <div className="ap-identity-meta">
-            <h2 className="ap-name">{displayName}</h2>
-            <p className="ap-email">{user.email}</p>
-            <span className="ap-role-badge">
-              <ShieldCheck size={13} /> Staff
-            </span>
+      <div className="ap-container">
+        <div className="ap-header">
+          <div>
+            <h1 className="ap-title">Staff Profile</h1>
+            <p className="ap-subtitle">Your account credentials and details.</p>
           </div>
+          <button className="ap-back-btn" onClick={() => navigate('/staff')}>
+            <ArrowLeft size={16} /> Back to Dashboard
+          </button>
         </div>
 
-        <div className="ap-divider" />
-
-        {/* ── Credential fields ── */}
-        <div className="ap-fields">
-          {fields.map(({ label, value, Icon }) => (
-            <div className="ap-field" key={label}>
-              <span className="ap-field-icon"><Icon size={16} /></span>
-              <div className="ap-field-body">
-                <span className="ap-field-label">{label}</span>
-                <span className="ap-field-value">{value}</span>
+        <div className="ap-card">
+          {/* ── Profile identity ── */}
+          <div className="ap-identity">
+            <div className="ap-identity-left">
+              <div className="ap-avatar">{avatar}</div>
+              <div className="ap-identity-meta">
+                <h2 className="ap-name">{displayName}</h2>
+                <p className="ap-email">{user.email}</p>
+                <span className="ap-role-badge">
+                  <ShieldCheck size={13} /> Staff
+                </span>
               </div>
             </div>
-          ))}
+          </div>
+
+          <div className="ap-divider" />
+
+          {/* ── Credential fields ── */}
+          <div className="ap-fields">
+            {fields.map(({ label, value, Icon }) => (
+              <div className="ap-field" key={label}>
+                <span className="ap-field-icon"><Icon size={16} /></span>
+                <div className="ap-field-body">
+                  <span className="ap-field-label">{label}</span>
+                  <span className="ap-field-value">{value}</span>
+                </div>
+              </div>
+            ))}
+          </div>
         </div>
       </div>
     </div>

@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import PasswordStrengthIndicator from '../../components/PasswordStrengthIndicator'
 import { Eye, EyeOff, LockKeyhole } from 'lucide-react'
 import { Link, useNavigate } from 'react-router-dom'
 import AuthLayout from '../../components/AuthLayout'
@@ -105,6 +106,7 @@ export default function ResetPassword() {
               {showPassword ? <EyeOff /> : <Eye />}
             </button>
           </div>
+          <PasswordStrengthIndicator password={newPassword} />
         </div>
         <div className="auth-field">
           <label htmlFor="confirm-password">Confirm new password</label>

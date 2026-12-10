@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import PasswordStrengthIndicator from '../../components/PasswordStrengthIndicator';
 import { useNavigate } from 'react-router-dom';
 import { Eye, EyeOff, KeyRound, ShieldCheck, CheckCircle } from 'lucide-react';
 import SettingsPageHeader from './SettingsPageHeader';
@@ -101,6 +102,7 @@ export default function ChangePassword() {
                   {show ? <EyeOff size={16} color="var(--ink-3)" /> : <Eye size={16} color="var(--ink-4)" />}
                 </button>
               </div>
+              {f.label === 'New Password' && <PasswordStrengthIndicator password={f.value} />}
             </div>
           ))}
 

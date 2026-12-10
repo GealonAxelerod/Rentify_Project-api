@@ -5,6 +5,7 @@ import {
   Download,
   TrendingUp,
   RefreshCw,
+  X,
 } from 'lucide-react'
 import { apiFetch } from '../../lib/api'
 import { getApiErrorMessage } from '../../lib/apiErrors'
@@ -81,6 +82,34 @@ export default function AdminEarnings() {
   const [data, setData] = useState(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
+  const [modalStatus, setModalStatus] = useState(null)
+  const [bookings, setBookings] = useState([])
+  const [bookingsLoading, setBookingsLoading] = useState(false)
+  const [bookingsError, setBookingsError] = useState(null)
+
+  const openStatusModal = async (status) => {
+    setModalStatus(status)
+    setBookingsError(null)
+    if (bookings.length === 0) {
+      setBookingsLoading(true)
+      try {
+        const res = await apiFetch('/api/admin/bookings')
+        if (!res.ok) throw new Error(await getApiErrorMessage(res, 'Failed to load rental history'))
+        const list = await res.json()
+        setBookings(Array.isArray(list) ? list : [])
+      } catch (err) {
+        setBookingsError(err.message || 'Could not load rental history')
+      } finally {
+        setBookingsLoading(false)
+      }
+    }
+  }
+
+  const filteredBookings = useMemo(() => {
+    if (!modalStatus) return []
+    const target = modalStatus.toLowerCase()
+    return bookings.filter((b) => (b.status || '').toLowerCase() === target)
+  }, [bookings, modalStatus])
 
   const loadEarnings = useCallback(async () => {
     setLoading(true)
@@ -269,18 +298,21 @@ export default function AdminEarnings() {
               </tr>
             </thead>
             <tbody>
-              <tr className="ae-row">
-                <td>Active</td>
-                <td>{data?.activeRentals ?? 0}</td>
-              </tr>
-              <tr className="ae-row">
-                <td>Completed</td>
-                <td>{data?.completedRentals ?? 0}</td>
-              </tr>
-              <tr className="ae-row">
-                <td>Cancelled</td>
-                <td>{data?.cancelledRentals ?? 0}</td>
-              </tr>
+              {[
+                { status: 'Active', count: data?.activeRentals ?? 0 },
+                { status: 'Completed', count: data?.completedRentals ?? 0 },
+                { status: 'Cancelled', count: data?.cancelledRentals ?? 0 },
+              ].map((row) => (
+                <tr
+                  key={row.status}
+                  className="ae-row ae-row-clickable"
+                  onClick={() => openStatusModal(row.status)}
+                  title={`Click to view ${row.status.toLowerCase()} rentals`}
+                >
+                  <td>{row.status}</td>
+                  <td>{row.count}</td>
+                </tr>
+              ))}
             </tbody>
           </table>
         </div>
@@ -290,6 +322,60 @@ export default function AdminEarnings() {
       <p className="ae-footer">
         Rentify · Admin workspace · All dates and times in Philippine Standard Time (UTC+8)
       </p>
+
+      {/* ── Rental History Modal ── */}
+      {modalStatus && (
+        <div className="ae-modal-backdrop" onClick={() => setModalStatus(null)}>
+          <div className="ae-modal" onClick={(e) => e.stopPropagation()} role="dialog" aria-modal="true" aria-label={`${modalStatus} rentals`}>
+            <div className="ae-modal-header">
+              <div>
+                <h3 className="ae-modal-title">{modalStatus} Rentals</h3>
+                <p className="ae-modal-subtitle">Customer rental history with status: {modalStatus}</p>
+              </div>
+              <button type="button" className="ae-modal-close" onClick={() => setModalStatus(null)} aria-label="Close modal">
+                <X size={18} />
+              </button>
+            </div>
+
+            <div className="ae-modal-body">
+              {bookingsLoading ? (
+                <p className="ae-modal-empty">Loading rental history…</p>
+              ) : bookingsError ? (
+                <p className="ae-modal-empty" style={{ color: '#ef4444' }}>{bookingsError}</p>
+              ) : filteredBookings.length === 0 ? (
+                <p className="ae-modal-empty">No {modalStatus.toLowerCase()} rentals found.</p>
+              ) : (
+                <table className="ae-table">
+                  <thead>
+                    <tr>
+                      <th>Customer</th>
+                      <th>Item</th>
+                      <th>Dates</th>
+                      <th>Total</th>
+                      <th>Status</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {filteredBookings.map((b) => (
+                      <tr key={b.id || `${b.customerName}-${b.itemTitle}`} className="ae-row">
+                        <td>{b.customerName || b.customerEmail || '—'}</td>
+                        <td>{b.itemTitle || b.listingTitle || '—'}</td>
+                        <td>
+                          {b.startDate ? new Date(b.startDate).toLocaleDateString() : '—'}
+                          {' – '}
+                          {b.endDate ? new Date(b.endDate).toLocaleDateString() : '—'}
+                        </td>
+                        <td>₱{Number(b.totalAmount ?? b.totalPrice ?? 0).toLocaleString()}</td>
+                        <td>{b.status || modalStatus}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   )
 }

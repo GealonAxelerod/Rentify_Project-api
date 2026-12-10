@@ -96,7 +96,7 @@ export default function ItemCard({ item }) {
       {showDetails && (
         <RentifyModal
           title={item.title}
-          subtitle={`${item.distance || item.location} · ₱${item.price}/${item.pricePeriod || 'day'}`}
+          subtitle={`${item.distance || item.location ? `${item.distance || item.location} · ` : ''}₱${item.price}/${item.pricePeriod || 'day'}`}
           icon={Info}
           onClose={() => setShowDetails(false)}
           maxWidth="420px"

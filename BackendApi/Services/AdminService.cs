@@ -567,7 +567,7 @@ public class AdminService : IAdminService
     /// listing starts "pending" unless the admin explicitly set IsFeatured (which
     /// marks it approved-active).
     /// </summary>
-    public async Task<AdminItemDto> CreateAdminItemAsync(AdminItemCreateRequest request)
+    public async Task<AdminItemDto> CreateAdminItemAsync(AdminItemCreateRequest request, int? approverUserId = null)
     {
         var owner = await ResolveOwnerAsync(request.Owner);
 
@@ -584,12 +584,19 @@ public class AdminService : IAdminService
             ? categories.FirstOrDefault(c => c.CategoryId == request.CategoryId.Value)
             : CategoryMatcher.MatchByText(request.Title, categories);
 
+        var features = request.Features?.Where(f => !string.IsNullOrWhiteSpace(f))
+            .Select(f => f.Trim()).Take(4).ToList();
+
         var listing = new Listing
         {
             Title = request.Title,
             OwnerUserId = owner.UserId,
+            ApproveUserId = request.IsFeatured == true ? approverUserId : null,
             CategoryId = request.CategoryId ?? matchedCategory?.CategoryId,
             DailyRate = ParseDailyRate(request.Price),
+            Location = string.IsNullOrWhiteSpace(request.Location) ? null : request.Location.Trim(),
+            Type = string.IsNullOrWhiteSpace(request.Type) ? null : request.Type.Trim(),
+            FeaturesJson = features is { Count: > 0 } ? System.Text.Json.JsonSerializer.Serialize(features) : null,
             Status = status,
             CreatedAt = DateTime.UtcNow
         };
@@ -598,8 +605,6 @@ public class AdminService : IAdminService
         await _context.SaveChangesAsync();
 
         var dto = MapAdminItem(listing, status, matchedCategory);
-        dto.Features = request.Features?.Where(f => !string.IsNullOrWhiteSpace(f))
-            .Select(f => f.Trim()).Take(4).ToList();
         return dto;
     }
 
@@ -637,6 +642,14 @@ public class AdminService : IAdminService
             ? categories.FirstOrDefault(c => c.CategoryId == request.CategoryId.Value)
             : CategoryMatcher.MatchByText(listing.Title, categories);
         listing.CategoryId = request.CategoryId ?? matchedCategory?.CategoryId;
+        listing.Location = string.IsNullOrWhiteSpace(request.Location) ? null : request.Location.Trim();
+        listing.Type = string.IsNullOrWhiteSpace(request.Type) ? null : request.Type.Trim();
+        if (request.Features != null)
+        {
+            var features = request.Features.Where(f => !string.IsNullOrWhiteSpace(f))
+                .Select(f => f.Trim()).Take(4).ToList();
+            listing.FeaturesJson = features.Count > 0 ? System.Text.Json.JsonSerializer.Serialize(features) : null;
+        }
 
         await _context.SaveChangesAsync();
 
@@ -646,8 +659,6 @@ public class AdminService : IAdminService
             .FirstOrDefault()?.Decision?.ToLowerInvariant();
 
         var dto = MapAdminItem(listing, latestDecision, matchedCategory);
-        dto.Features = request.Features?.Where(f => !string.IsNullOrWhiteSpace(f))
-            .Select(f => f.Trim()).Take(4).ToList();
         return dto;
     }
 
@@ -731,11 +742,15 @@ public class AdminService : IAdminService
             IsActive = isActive,
             IsFeatured = isFeatured,
             Status = status,
-            Features = null,
+            Features = string.IsNullOrWhiteSpace(l.FeaturesJson)
+                ? null
+                : System.Text.Json.JsonSerializer.Deserialize<List<string>>(l.FeaturesJson),
             Images = images,
             ImageUrl = images?.FirstOrDefault()?.ImageUrl,
             CategoryId = cat?.CategoryId ?? l.CategoryId,
             CategoryName = cat?.CategoryName,
+            Location = l.Location,
+            Type = l.Type,
         };
     }
 

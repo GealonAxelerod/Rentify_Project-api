@@ -43,6 +43,9 @@ public class AdminItemDto
 
     /// <summary>Assigned or resolved category name, if any.</summary>
     public string? CategoryName { get; set; }
+
+    public string? Location { get; set; }
+    public string? Type { get; set; }
 }
 
 public class AdminItemImage

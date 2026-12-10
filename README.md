@@ -78,6 +78,9 @@ npm --prefix frontend audit
 ---
 
 ## Additional Documentation
+- [ERD & Data Dictionary](docs/ERD_DATA_DICTIONARY.md)
+- [HCI — Personas, User Flows & Usability Test](docs/HCI_PERSONAS_USERFLOWS.md)
+- [System Architecture (3-tier & Business Process)](docs/ARCHITECTURE.md)
 - [Backup & Restore Procedure](docs/BACKUP_RESTORE.md)
 - [Manual / Offline Fallback SOP](docs/MANUAL_FALLBACK.md)
 - [Integration Traceability Matrix](docs/TRACEABILITY_MATRIX.md)

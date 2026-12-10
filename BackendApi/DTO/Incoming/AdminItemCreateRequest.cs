@@ -33,4 +33,12 @@ public class AdminItemCreateRequest
 
     /// <summary>Optional category ID to assign to the listing.</summary>
     public int? CategoryId { get; set; }
+
+    /// <summary>Optional listing location.</summary>
+    [StringLength(200)]
+    public string? Location { get; set; }
+
+    /// <summary>Optional listing type (e.g. seasonal, daily).</summary>
+    [StringLength(100)]
+    public string? Type { get; set; }
 }

@@ -169,6 +169,8 @@ const normalizeListing = (row) => {
       text: entry.text || '',
     })),
     description: row.description || '',
+    location: row.location || '',
+    type: row.type || '',
     features: Array.isArray(row.features) ? row.features : [],
     available,
     isRented,

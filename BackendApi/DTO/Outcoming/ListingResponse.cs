@@ -13,6 +13,8 @@ public class ListingResponse
     public string? PropertyType { get; set; }
     public decimal DailyRate { get; set; }
     public string? Type { get; set; }
+    public string? Location { get; set; }
+    public List<string> Features { get; set; } = new();
     public string? Status { get; set; }
     public bool IsRented { get; set; }
     public DateTime CreatedAt { get; set; }

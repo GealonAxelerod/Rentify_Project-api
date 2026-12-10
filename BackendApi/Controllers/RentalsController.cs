@@ -466,7 +466,7 @@ public class RentalsController : ControllerBase
         var review = new Review
         {
             Rating = request.Rating,
-            Status = "pending",
+            Status = "published",
             ReviewerId = request.CustomerId, // the rental's customer, not necessarily the caller
             RentalId = request.RentalId,
             Message = request.Message,
@@ -575,7 +575,7 @@ public class RentalsController : ControllerBase
         var review = new Review
         {
             Rating = request.Rating,
-            Status = "pending",
+            Status = "published",
             ReviewerId = rental.CustomerUserId,
             RentalId = id,
             Message = request.ReviewText,

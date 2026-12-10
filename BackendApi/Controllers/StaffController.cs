@@ -92,7 +92,8 @@ public class StaffController : ControllerBase
     public async Task<IActionResult> CreateListing([FromBody] AdminItemCreateRequest request)
     {
         if (!ModelState.IsValid) return BadRequest(ModelState);
-        var item = await _adminService.CreateAdminItemAsync(request);
+        int.TryParse(User.FindFirst("sub")?.Value, out var staffUserId);
+        var item = await _adminService.CreateAdminItemAsync(request, staffUserId > 0 ? staffUserId : null);
         return Created($"api/staff/listings/{item.Id}", item);
     }
 

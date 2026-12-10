@@ -237,6 +237,10 @@ public class ListingsController : ControllerBase
             PropertyType = listing.PropertyType,
             DailyRate = listing.DailyRate,
             Type = listing.Type,
+            Location = listing.Location,
+            Features = string.IsNullOrWhiteSpace(listing.FeaturesJson)
+                ? new List<string>()
+                : System.Text.Json.JsonSerializer.Deserialize<List<string>>(listing.FeaturesJson) ?? new List<string>(),
             Status = listing.Status,
             IsRented = isRented,
             CreatedAt = listing.CreatedAt,

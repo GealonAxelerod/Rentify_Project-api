@@ -39,6 +39,7 @@ export default function StaffOverview() {
   const { user } = useApp()
   const [threads, setThreads] = useState([])
   const [bookings, setBookings] = useState([])
+  const [listings, setListings] = useState([])
 
   const loadThreads = useCallback(async () => {
     try {
@@ -64,9 +65,20 @@ export default function StaffOverview() {
     } catch { /* non-fatal — counts default to 0 */ }
   }, [])
 
+  const loadListings = useCallback(async () => {
+    try {
+      const res = await apiFetch('/api/staff/listings')
+      if (res.ok) {
+        const data = await res.json()
+        setListings(Array.isArray(data) ? data : [])
+      }
+    } catch { /* non-fatal — counts default to 0 */ }
+  }, [])
+
   useEffect(() => {
     loadThreads()
     loadBookings()
+    loadListings()
     const handleUpdated = () => loadThreads()
     window.addEventListener('storage', handleUpdated)
     window.addEventListener('rentify:staff-messages-updated', handleUpdated)
@@ -74,11 +86,12 @@ export default function StaffOverview() {
       window.removeEventListener('storage', handleUpdated)
       window.removeEventListener('rentify:staff-messages-updated', handleUpdated)
     }
-  }, [loadThreads, loadBookings])
+  }, [loadThreads, loadBookings, loadListings])
 
   const openThreads = useMemo(() => threads.filter(t => t.status === 'open'), [threads])
   const pendingBookings = bookings.filter(b => b.status === 'submitted' || b.status === 'under_review')
   const activeRentals = bookings.filter(b => b.status === 'active').length
+  const activeListingsCount = listings.filter(l => l.isFeatured || l.status === 'active' || l.status === 'approved').length
 
   const stats = [
     {
@@ -113,7 +126,7 @@ export default function StaffOverview() {
       variant: 'violet',
       icon: Package,
       label: 'Listings',
-      value: bookings.length > 0 ? bookings.length : '—',
+      value: listings.length > 0 ? activeListingsCount : '—',
       change: 'on the marketplace',
       to: '/staff/listings',
     },

@@ -47,7 +47,7 @@ export default function StaffListings() {
   const [updateError, setUpdateError] = useState('')
   const [showAddModal, setShowAddModal] = useState(false)
   const [categoriesList, setCategoriesList] = useState([])
-  const [addForm, setAddForm]     = useState({ title: '', owner: '', price: '', pricePeriod: '/day', categoryId: '', isFeatured: false, isActive: true, features: ['', '', '', ''] })
+  const [addForm, setAddForm]     = useState({ title: '', owner: '', price: '', pricePeriod: '/day', categoryId: '', location: '', type: '', isFeatured: false, isActive: true, features: ['', '', '', ''] })
   const [addImages, setAddImages] = useState([])   // File[] selected by the user
   const [adding, setAdding]       = useState(false)
   const [addError, setAddError]   = useState('')
@@ -148,6 +148,8 @@ export default function StaffListings() {
           price: addForm.price.trim() || '0',
           pricePeriod: addForm.pricePeriod.trim() || '/day',
           categoryId: addForm.categoryId ? Number(addForm.categoryId) : null,
+          location: addForm.location.trim() || null,
+          type: addForm.type.trim() || null,
           isFeatured: addForm.isFeatured,
           isActive: addForm.isActive,
           features: features.length ? features : undefined,
@@ -190,7 +192,7 @@ export default function StaffListings() {
       if (refreshItems) refreshItems()
       broadcastListingsSync()
       setShowAddModal(false)
-      setAddForm({ title: '', owner: '', price: '', pricePeriod: '/day', categoryId: '', isFeatured: false, isActive: true, features: ['', '', '', ''] })
+      setAddForm({ title: '', owner: '', price: '', pricePeriod: '/day', categoryId: '', location: '', type: '', isFeatured: false, isActive: true, features: ['', '', '', ''] })
       setAddImages([])
     } catch (err) {
       setAddError(err.message || 'Failed to create listing')
@@ -282,7 +284,7 @@ export default function StaffListings() {
             <RefreshCw size={14} /> Refresh
           </button>
           <button
-            onClick={() => { setShowAddModal(true); setAddForm({ title: '', owner: '', price: '', pricePeriod: '/day', categoryId: '', isFeatured: false, isActive: true, features: ['', '', '', ''] }); setAddImages([]); setAddError('') }}
+            onClick={() => { setShowAddModal(true); setAddForm({ title: '', owner: '', price: '', pricePeriod: '/day', categoryId: '', location: '', type: '', isFeatured: false, isActive: true, features: ['', '', '', ''] }); setAddImages([]); setAddError('') }}
             style={{ display: 'flex', alignItems: 'center', gap: 6, padding: '8px 14px', borderRadius: 8, border: 'none', background: 'var(--accent, #2563eb)', color: '#fff', cursor: 'pointer', fontSize: 13, fontWeight: 600 }}
           >
             <Plus size={14} /> Add Listing
@@ -348,6 +350,28 @@ export default function StaffListings() {
                     value={addForm.pricePeriod}
                     onChange={e => setAddForm(f => ({ ...f, pricePeriod: e.target.value }))}
                     placeholder="/day"
+                    style={{ width: '100%', padding: '8px 10px', borderRadius: 6, border: '1.5px solid var(--border)', background: 'var(--surface)', color: 'var(--ink-1)', fontSize: 13, boxSizing: 'border-box' }}
+                  />
+                </div>
+              </div>
+              <div style={{ display: 'flex', gap: 10, marginBottom: 12 }}>
+                <div style={{ flex: 1 }}>
+                  <label style={{ display: 'block', fontSize: 13, color: 'var(--ink-2)', marginBottom: 4 }}>Location</label>
+                  <input
+                    type="text"
+                    value={addForm.location}
+                    onChange={e => setAddForm(f => ({ ...f, location: e.target.value }))}
+                    placeholder="e.g. Makati City"
+                    style={{ width: '100%', padding: '8px 10px', borderRadius: 6, border: '1.5px solid var(--border)', background: 'var(--surface)', color: 'var(--ink-1)', fontSize: 13, boxSizing: 'border-box' }}
+                  />
+                </div>
+                <div style={{ flex: 1 }}>
+                  <label style={{ display: 'block', fontSize: 13, color: 'var(--ink-2)', marginBottom: 4 }}>Type</label>
+                  <input
+                    type="text"
+                    value={addForm.type}
+                    onChange={e => setAddForm(f => ({ ...f, type: e.target.value }))}
+                    placeholder="e.g. seasonal, daily"
                     style={{ width: '100%', padding: '8px 10px', borderRadius: 6, border: '1.5px solid var(--border)', background: 'var(--surface)', color: 'var(--ink-1)', fontSize: 13, boxSizing: 'border-box' }}
                   />
                 </div>

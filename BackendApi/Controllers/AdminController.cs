@@ -295,7 +295,8 @@ public class AdminController : ControllerBase
     public async Task<IActionResult> CreateItem([FromBody] AdminItemCreateRequest request)
     {
         if (!ModelState.IsValid) return BadRequest(ModelState);
-        var item = await _adminService.CreateAdminItemAsync(request);
+        int.TryParse(User.FindFirst("sub")?.Value, out var adminUserId);
+        var item = await _adminService.CreateAdminItemAsync(request, adminUserId > 0 ? adminUserId : null);
         return Created($"api/admin/items/{item.Id}", item);
     }
 

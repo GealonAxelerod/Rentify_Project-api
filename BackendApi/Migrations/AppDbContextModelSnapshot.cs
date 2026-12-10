@@ -218,6 +218,12 @@ namespace Rentify_Project_api.Migrations
                     b.Property<decimal>("DailyRate")
                         .HasColumnType("decimal(11,2)");
 
+                    b.Property<string>("FeaturesJson")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<string>("Location")
+                        .HasColumnType("nvarchar(max)");
+
                     b.Property<int>("OwnerUserId")
                         .HasColumnType("int");
 

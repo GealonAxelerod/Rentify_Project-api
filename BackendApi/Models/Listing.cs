@@ -10,6 +10,8 @@ public class Listing
     public string? PropertyType { get; set; }
     public decimal DailyRate { get; set; }
     public string? Type { get; set; }
+    public string? Location { get; set; }
+    public string? FeaturesJson { get; set; }
     public string? Status { get; set; }
     public DateTime CreatedAt { get; set; }
 

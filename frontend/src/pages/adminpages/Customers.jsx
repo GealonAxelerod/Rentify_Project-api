@@ -86,15 +86,15 @@ export default function Customers() {
 
       {/* Summary */}
       <div className="cu-summary">
-        <div className="cu-summary-card">
+        <div className="cu-summary-card cu-sc-blue">
           <div className="cu-summary-icon total"><Users size={20} /></div>
           <div><p>Total Customers</p><h2>{customers.length}</h2></div>
         </div>
-        <div className="cu-summary-card">
+        <div className="cu-summary-card cu-sc-green">
           <div className="cu-summary-icon active"><UserCheck size={20} /></div>
           <div><p>Active Customers</p><h2>{activeCount}</h2></div>
         </div>
-        <div className="cu-summary-card">
+        <div className="cu-summary-card cu-sc-orange">
           <div className="cu-summary-icon inactive"><UserX size={20} /></div>
           <div><p>Inactive Customers</p><h2>{inactiveCount}</h2></div>
         </div>

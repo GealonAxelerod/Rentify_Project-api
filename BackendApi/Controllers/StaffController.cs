@@ -126,6 +126,19 @@ public class StaffController : ControllerBase
     }
 
     /// <summary>
+    /// Update listing information (title, owner, category, daily rate) from the staff workspace.
+    /// PUT /api/staff/listings/{id}
+    /// </summary>
+    [Authorize("AdminOrStaff")]
+    [HttpPut("listings/{id}")]
+    public async Task<IActionResult> UpdateListing(int id, [FromBody] AdminItemCreateRequest request)
+    {
+        if (!ModelState.IsValid) return BadRequest(ModelState);
+        var updated = await _adminService.UpdateAdminItemAsync(id, request);
+        return updated == null ? NotFound() : Ok(updated);
+    }
+
+    /// <summary>
     /// Approve or reject a listing from the staff workspace.
     /// POST /api/staff/listings/{id}/approvals
     /// </summary>

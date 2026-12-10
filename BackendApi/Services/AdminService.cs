@@ -604,6 +604,54 @@ public class AdminService : IAdminService
     }
 
     /// <summary>
+    /// Update an existing listing's editable details from the staff/admin dashboard.
+    /// </summary>
+    public async Task<AdminItemDto?> UpdateAdminItemAsync(int id, AdminItemCreateRequest request)
+    {
+        var listing = await _context.Listings
+            .Include(l => l.Category)
+            .Include(l => l.Owner)
+            .Include(l => l.Images)
+            .Include(l => l.Approvals)
+            .FirstOrDefaultAsync(l => l.ListingId == id);
+        if (listing == null) return null;
+
+        if (!string.IsNullOrWhiteSpace(request.Owner))
+        {
+            var owner = await ResolveOwnerAsync(request.Owner.Trim());
+            listing.OwnerUserId = owner.UserId;
+            listing.Owner = owner;
+        }
+
+        listing.Title = request.Title.Trim();
+
+        if (!string.IsNullOrWhiteSpace(request.Price))
+        {
+            listing.DailyRate = ParseDailyRate(request.Price);
+        }
+
+        var categories = await _context.Categories
+            .AsNoTracking()
+            .ToListAsync();
+        var matchedCategory = request.CategoryId.HasValue
+            ? categories.FirstOrDefault(c => c.CategoryId == request.CategoryId.Value)
+            : CategoryMatcher.MatchByText(listing.Title, categories);
+        listing.CategoryId = request.CategoryId ?? matchedCategory?.CategoryId;
+
+        await _context.SaveChangesAsync();
+
+        var latestDecision = listing.Approvals?
+            .Where(a => !string.IsNullOrEmpty(a.Decision))
+            .OrderByDescending(a => a.ReviewedAt)
+            .FirstOrDefault()?.Decision?.ToLowerInvariant();
+
+        var dto = MapAdminItem(listing, latestDecision, matchedCategory);
+        dto.Features = request.Features?.Where(f => !string.IsNullOrWhiteSpace(f))
+            .Select(f => f.Trim()).Take(4).ToList();
+        return dto;
+    }
+
+    /// <summary>
     /// Match the free-form owner name against users (display name first, then
     /// email). When nothing matches, create a placeholder user row (a random
     /// unusable password hash) so the FK is always valid.

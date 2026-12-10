@@ -227,7 +227,7 @@ export default function CategoriesSearch() {
       )}
 
       <div className="cs-summary">
-        <div className="cs-summary-card">
+        <div className="cs-summary-card cs-sc-blue">
           <div className="cs-summary-icon">
             <Tag size={21} />
           </div>
@@ -237,7 +237,7 @@ export default function CategoriesSearch() {
           </div>
         </div>
 
-        <div className="cs-summary-card">
+        <div className="cs-summary-card cs-sc-green">
           <div className="cs-summary-icon">
             <Package size={21} />
           </div>

@@ -2,7 +2,7 @@ import { useState, useEffect, useCallback } from 'react'
 import { apiFetch } from '../../lib/api'
 import { getApiErrorMessage } from '../../lib/apiErrors'
 import { useApp } from '../../contexts/AppContext'
-import { RefreshCw, CheckCircle2, XCircle, Eye, Plus } from 'lucide-react'
+import { RefreshCw, CheckCircle2, XCircle, Eye, Plus, Pencil } from 'lucide-react'
 import '../../pages/customerpages/Rentals.css'
 
 function broadcastListingsSync() {
@@ -51,6 +51,10 @@ export default function StaffListings() {
   const [addImages, setAddImages] = useState([])   // File[] selected by the user
   const [adding, setAdding]       = useState(false)
   const [addError, setAddError]   = useState('')
+  const [editingItem, setEditingItem] = useState(null)
+  const [editForm, setEditForm]   = useState({ title: '', owner: '', price: '', pricePeriod: '/day', categoryId: '' })
+  const [savingEdit, setSavingEdit] = useState(false)
+  const [editError, setEditError] = useState('')
 
   const fetchCategories = useCallback(async () => {
     try {
@@ -194,6 +198,51 @@ export default function StaffListings() {
     }
   }
 
+  function openEditModal(item) {
+    const numericPrice = String(item.price ?? '').replace(/[^\d.]/g, '')
+    setEditingItem(item)
+    setEditForm({
+      title: item.title || '',
+      owner: item.owner || '',
+      price: numericPrice,
+      pricePeriod: item.pricePeriod || '/day',
+      categoryId: item.categoryId ? String(item.categoryId) : '',
+    })
+    setEditError('')
+  }
+
+  async function handleEditListing(e) {
+    e.preventDefault()
+    if (!editingItem) return
+    if (!editForm.title.trim()) { setEditError('Title is required.'); return }
+    if (!editForm.owner.trim()) { setEditError('Owner name is required.'); return }
+    setSavingEdit(true)
+    setEditError('')
+    try {
+      const res = await apiFetch(`/api/staff/listings/${editingItem.id}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          title: editForm.title.trim(),
+          owner: editForm.owner.trim(),
+          price: editForm.price.trim() || '0',
+          pricePeriod: editForm.pricePeriod.trim() || '/day',
+          categoryId: editForm.categoryId ? Number(editForm.categoryId) : null,
+        }),
+      })
+      if (!res.ok) throw new Error(await getApiErrorMessage(res, 'Failed to update listing'))
+      const updated = await res.json()
+      setRows(prev => prev.map(r => (r.id === editingItem.id ? { ...r, ...updated, status: deriveStatus(updated) } : r)))
+      if (refreshItems) refreshItems()
+      broadcastListingsSync()
+      setEditingItem(null)
+    } catch (err) {
+      setEditError(err.message || 'Failed to update listing')
+    } finally {
+      setSavingEdit(false)
+    }
+  }
+
   return (
     <section className="page">
       <div className="page-title">
@@ -201,18 +250,20 @@ export default function StaffListings() {
           <h1>Rental Listings</h1>
           <p>Review and manage items listed for rent.</p>
         </div>
-        <button
-          onClick={fetchListings}
-          style={{ display: 'flex', alignItems: 'center', gap: 6, padding: '8px 14px', borderRadius: 8, border: '1.5px solid var(--border)', background: 'var(--surface)', color: 'var(--ink-2)', cursor: 'pointer', fontSize: 13 }}
-        >
-          <RefreshCw size={14} /> Refresh
-        </button>
-        <button
-          onClick={() => { setShowAddModal(true); setAddForm({ title: '', owner: '', price: '', pricePeriod: '/day', categoryId: '', isFeatured: false, isActive: true, features: ['', '', '', ''] }); setAddImages([]); setAddError('') }}
-          style={{ display: 'flex', alignItems: 'center', gap: 6, padding: '8px 14px', borderRadius: 8, border: 'none', background: 'var(--accent, #2563eb)', color: '#fff', cursor: 'pointer', fontSize: 13, fontWeight: 600 }}
-        >
-          <Plus size={14} /> Add Listing
-        </button>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+          <button
+            onClick={fetchListings}
+            style={{ display: 'flex', alignItems: 'center', gap: 6, padding: '8px 14px', borderRadius: 8, border: '1.5px solid var(--border)', background: 'var(--surface)', color: 'var(--ink-2)', cursor: 'pointer', fontSize: 13 }}
+          >
+            <RefreshCw size={14} /> Refresh
+          </button>
+          <button
+            onClick={() => { setShowAddModal(true); setAddForm({ title: '', owner: '', price: '', pricePeriod: '/day', categoryId: '', isFeatured: false, isActive: true, features: ['', '', '', ''] }); setAddImages([]); setAddError('') }}
+            style={{ display: 'flex', alignItems: 'center', gap: 6, padding: '8px 14px', borderRadius: 8, border: 'none', background: 'var(--accent, #2563eb)', color: '#fff', cursor: 'pointer', fontSize: 13, fontWeight: 600 }}
+          >
+            <Plus size={14} /> Add Listing
+          </button>
+        </div>
       </div>
 
       {/* Add Listing modal */}
@@ -343,6 +394,82 @@ export default function StaffListings() {
         </div>
       )}
 
+      {/* Edit Listing modal */}
+      {editingItem && (
+        <div className="rentals-modal-overlay">
+          <div className="rentals-review-panel">
+            <h2>Edit Listing</h2>
+            <form onSubmit={handleEditListing}>
+              <div style={{ marginBottom: 12 }}>
+                <label style={{ display: 'block', fontSize: 13, color: 'var(--ink-2)', marginBottom: 4 }}>Title *</label>
+                <input
+                  type="text"
+                  value={editForm.title}
+                  onChange={e => setEditForm(f => ({ ...f, title: e.target.value }))}
+                  placeholder="e.g. Beach Umbrella"
+                  style={{ width: '100%', padding: '8px 10px', borderRadius: 6, border: '1.5px solid var(--border)', background: 'var(--surface)', color: 'var(--ink-1)', fontSize: 13, boxSizing: 'border-box' }}
+                />
+              </div>
+              <div style={{ marginBottom: 12 }}>
+                <label style={{ display: 'block', fontSize: 13, color: 'var(--ink-2)', marginBottom: 4 }}>Owner name *</label>
+                <input
+                  type="text"
+                  value={editForm.owner}
+                  onChange={e => setEditForm(f => ({ ...f, owner: e.target.value }))}
+                  placeholder="e.g. Juan dela Cruz"
+                  style={{ width: '100%', padding: '8px 10px', borderRadius: 6, border: '1.5px solid var(--border)', background: 'var(--surface)', color: 'var(--ink-1)', fontSize: 13, boxSizing: 'border-box' }}
+                />
+              </div>
+              <div style={{ marginBottom: 12 }}>
+                <label style={{ display: 'block', fontSize: 13, color: 'var(--ink-2)', marginBottom: 4 }}>Category</label>
+                <select
+                  value={editForm.categoryId}
+                  onChange={e => setEditForm(f => ({ ...f, categoryId: e.target.value }))}
+                  style={{ width: '100%', padding: '8px 10px', borderRadius: 6, border: '1.5px solid var(--border)', background: 'var(--surface)', color: 'var(--ink-1)', fontSize: 13, boxSizing: 'border-box' }}
+                >
+                  <option value="">Auto-detect / Uncategorized</option>
+                  {categoriesList.map(cat => (
+                    <option key={cat.id} value={cat.id}>{cat.name}</option>
+                  ))}
+                </select>
+              </div>
+              <div style={{ display: 'flex', gap: 10, marginBottom: 14 }}>
+                <div style={{ flex: 1 }}>
+                  <label style={{ display: 'block', fontSize: 13, color: 'var(--ink-2)', marginBottom: 4 }}>Daily rate (₱)</label>
+                  <input
+                    type="number"
+                    min="0"
+                    value={editForm.price}
+                    onChange={e => setEditForm(f => ({ ...f, price: e.target.value }))}
+                    placeholder="e.g. 500"
+                    style={{ width: '100%', padding: '8px 10px', borderRadius: 6, border: '1.5px solid var(--border)', background: 'var(--surface)', color: 'var(--ink-1)', fontSize: 13, boxSizing: 'border-box' }}
+                  />
+                </div>
+                <div style={{ flex: 1 }}>
+                  <label style={{ display: 'block', fontSize: 13, color: 'var(--ink-2)', marginBottom: 4 }}>Price period</label>
+                  <input
+                    type="text"
+                    value={editForm.pricePeriod}
+                    onChange={e => setEditForm(f => ({ ...f, pricePeriod: e.target.value }))}
+                    placeholder="/day"
+                    style={{ width: '100%', padding: '8px 10px', borderRadius: 6, border: '1.5px solid var(--border)', background: 'var(--surface)', color: 'var(--ink-1)', fontSize: 13, boxSizing: 'border-box' }}
+                  />
+                </div>
+              </div>
+              {editError && <p style={{ color: '#DC2626', fontSize: 13, marginBottom: 10 }}>{editError}</p>}
+              <div className="rentals-review-actions">
+                <button type="submit" className="rentals-approve-btn" disabled={savingEdit}>
+                  <Pencil size={14} /> {savingEdit ? 'Saving…' : 'Save Changes'}
+                </button>
+                <button type="button" className="rentals-close-btn" disabled={savingEdit} onClick={() => setEditingItem(null)}>
+                  Cancel
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
       {/* Review modal */}
       {selected && (
         <div className="rentals-modal-overlay">
@@ -453,9 +580,14 @@ export default function StaffListings() {
                     </span>
                   </td>
                   <td>
-                    <button className="textbtn" onClick={() => { setSelected(item); setUpdateError('') }}>
-                      <Eye size={13} style={{ verticalAlign: -2, marginRight: 4 }} />Review
-                    </button>
+                    <div style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'flex-end', gap: 8 }}>
+                      <button className="textbtn" onClick={() => { setSelected(item); setUpdateError('') }}>
+                        <Eye size={13} /> Review
+                      </button>
+                      <button className="textbtn" onClick={() => openEditModal(item)}>
+                        <Pencil size={13} /> Edit
+                      </button>
+                    </div>
                   </td>
                 </tr>
               ))}

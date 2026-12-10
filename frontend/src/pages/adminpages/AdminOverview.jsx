@@ -286,7 +286,7 @@ export default function AdminOverview() {
       </div>
 
       {/* ── Stat Cards ── */}
-      <div className="ov-stats">
+      <div className="ov-stats ov-stats-3col">
 
         {/* Card 1 — Total Earnings */}
         <div className="ov-stat-card ov-stat-blue">

@@ -80,10 +80,10 @@
   gap: 14px;
   padding: 18px 22px;
   margin-bottom: 20px;
-  border: 1.5px solid var(--border);
+  border: 1.5px solid #93C5FD;
   border-radius: 16px;
-  background: var(--surface);
-  box-shadow: var(--shadow-sm);
+  background: linear-gradient(135deg, #EAF2FF, #D4E6FF);
+  box-shadow: 0 2px 8px rgba(15, 39, 68, 0.06), 0 4px 16px -4px rgba(29, 99, 216, 0.09);
   flex-wrap: wrap;
 }
 
@@ -436,3 +436,4 @@
 [data-theme="dark"] .ae-range-tab-active { background: var(--surface); }
 [data-theme="dark"] .ae-page-btn { background: var(--surface-1); }
 [data-theme="dark"] .ae-category-track { background: var(--line-1); }
+[data-theme="dark"] .ae-summary-card { background: linear-gradient(135deg, var(--accent-softer), var(--accent-soft)); border-color: var(--accent-line); }

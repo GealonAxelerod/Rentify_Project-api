@@ -84,15 +84,15 @@ export default function ActiveTracking() {
       </div>
 
       <div className="at-summary">
-        <div className="at-summary-card">
+        <div className="at-summary-card at-sc-blue">
           <div className="at-summary-icon ongoing"><MapPin size={20} /></div>
           <div><p>Ongoing Rentals</p><h2>{ongoingCount}</h2></div>
         </div>
-        <div className="at-summary-card">
+        <div className="at-summary-card at-sc-orange">
           <div className="at-summary-icon due"><Clock size={20} /></div>
           <div><p>Due Soon</p><h2>{dueSoonCount}</h2></div>
         </div>
-        <div className="at-summary-card">
+        <div className="at-summary-card at-sc-green">
           <div className="at-summary-icon completed"><CheckCircle size={20} /></div>
           <div><p>Completed Rentals</p><h2>{completedCount}</h2></div>
         </div>

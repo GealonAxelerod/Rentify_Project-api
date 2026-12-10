@@ -57,11 +57,20 @@ export default function StaffBookings() {
   useEffect(() => { fetchBookings() }, [fetchBookings])
 
   const filtered = bookings.filter(b => {
-    const q = search.toLowerCase()
-    return !q ||
-      b.renterName?.toLowerCase().includes(q) ||
-      b.itemTitle?.toLowerCase().includes(q) ||
-      String(b.id).includes(q)
+    const q = search.trim().toLowerCase()
+    if (!q) return true
+    const formattedId = `bk${String(b.id).padStart(3, '0')}`
+    const formattedDate = formatDate(b.startDate).toLowerCase()
+    const statusText = statusLabel(b.status).toLowerCase()
+    return (
+      formattedId.includes(q) ||
+      String(b.id).includes(q) ||
+      (b.renterName || '').toLowerCase().includes(q) ||
+      (b.itemTitle || '').toLowerCase().includes(q) ||
+      formattedDate.includes(q) ||
+      statusText.includes(q) ||
+      (b.status || '').toLowerCase().includes(q)
+    )
   })
 
   return (

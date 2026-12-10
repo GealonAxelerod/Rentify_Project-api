@@ -434,11 +434,12 @@
 /* ── Legacy .page class override ── */
 .admin-shell .page {
   width: 100%;
-  max-width: 1100px;
+  max-width: none;
   min-height: 0;
-  margin: 0 auto;
-  padding: 24px 24px 32px;
+  margin: 0;
+  padding: 28px 32px 48px;
   background: transparent;
+  box-sizing: border-box;
 }
 
 .admin-shell .page-title {
@@ -568,12 +569,19 @@
 }
 .admin-shell table { width: 100%; min-width: 520px; border-collapse: collapse; font-size: 14px; }
 .admin-shell th {
-  padding: 12px 20px; color: var(--ink-2); background: #EAF2FF;
+  padding: 14px 24px; color: var(--ink-2); background: #EAF2FF;
   font-size: 11px; font-weight: 700; letter-spacing: .06em;
   text-align: left; text-transform: uppercase;
+  vertical-align: middle; white-space: nowrap;
   border-bottom: 1px solid var(--border-light);
 }
-.admin-shell td { padding: 14px 20px; border-top: 1px solid var(--border-light); }
+.admin-shell td { padding: 15px 24px; border-top: 1px solid var(--border-light); vertical-align: middle; }
+.admin-shell th:last-child,
+.admin-shell td:last-child {
+  text-align: right;
+  white-space: nowrap;
+  padding-right: 28px;
+}
 .admin-shell tbody tr:hover { background: var(--surface-2); }
 
 .admin-shell .toolbar {
@@ -593,10 +601,18 @@
 .admin-shell .settings-panel input:focus { border-color: var(--accent); }
 
 .admin-shell .textbtn {
-  display: inline-flex; align-items: center; gap: 4px;
-  color: var(--accent); font-size: 13px; font-weight: 600; background: none; border: none; cursor: pointer;
+  display: inline-flex; align-items: center; justify-content: center; gap: 5px;
+  padding: 6px 12px; border-radius: 8px;
+  color: var(--accent); font-size: 13px; font-weight: 600;
+  background: var(--accent-softer, rgba(37, 99, 235, 0.08));
+  border: 1px solid transparent; cursor: pointer;
+  transition: background 0.15s, border-color 0.15s;
 }
-.admin-shell .textbtn:hover { text-decoration: underline; }
+.admin-shell .textbtn:hover {
+  background: var(--accent-soft, rgba(37, 99, 235, 0.14));
+  border-color: var(--accent-line, #BFDBFE);
+  text-decoration: none;
+}
 
 /* ── Status badges ── */
 .admin-shell .status {

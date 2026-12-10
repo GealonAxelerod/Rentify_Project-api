@@ -40,7 +40,8 @@ export default function ItemDetails() {
   const features = item.features || ['High quality', 'Good condition', 'Available now'];
   const reviewList = Array.isArray(item.reviews) ? item.reviews : (item.reviewList || []);
   const reviewCount = Array.isArray(item.reviews) ? item.reviews.length : (item.reviews || reviewList.length || 0);
-  const isAvailable = item.available !== false;
+  const isRented = Boolean(item.isRented);
+  const isAvailable = item.available !== false && !isRented;
   const isItemFavorited = isFavorited(item.id);
 
   const addItemToCart = () => {
@@ -145,7 +146,7 @@ export default function ItemDetails() {
 
           <div className={`item-details-availability${isAvailable ? '' : ' is-unavailable'}`} role="status">
             <span className="item-details-availability-dot" />
-            {isAvailable ? 'Available for rent' : 'Currently unavailable'}
+            {isRented ? 'Currently Rented' : isAvailable ? 'Available for rent' : 'Currently unavailable'}
           </div>
 
           <div className="item-details-actions">
@@ -157,8 +158,8 @@ export default function ItemDetails() {
               {isInCart(item.id) ? <Check size={18} /> : <ShoppingCart size={18} />}
               {isInCart(item.id) ? 'In Cart' : 'Add to Cart'}
             </button>
-            <button type="button" onClick={reserveItem} className="item-details-reserve-button">
-              Reserve Now
+            <button type="button" onClick={reserveItem} className="item-details-reserve-button" disabled={!isAvailable}>
+              {isRented ? 'Currently Rented' : 'Reserve Now'}
             </button>
           </div>
 

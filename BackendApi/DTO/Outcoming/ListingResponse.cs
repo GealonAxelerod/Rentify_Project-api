@@ -14,6 +14,7 @@ public class ListingResponse
     public decimal DailyRate { get; set; }
     public string? Type { get; set; }
     public string? Status { get; set; }
+    public bool IsRented { get; set; }
     public DateTime CreatedAt { get; set; }
     public ListingCategoryResponse? Category { get; set; }
     public ListingOwnerResponse Owner { get; set; } = new();

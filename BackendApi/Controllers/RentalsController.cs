@@ -64,6 +64,7 @@ public class RentalsController : ControllerBase
             .Where(r => r.CustomerUserId == customerUserId)
             .Include(r => r.Listing).ThenInclude(l => l!.Images)
             .Include(r => r.Cancellations)
+            .Include(r => r.StatusHistory!).ThenInclude(h => h.ChangedByUser)
             .OrderByDescending(r => r.CreatedAt)
             .ToListAsync();
 
@@ -71,6 +72,21 @@ public class RentalsController : ControllerBase
         {
             var cancellation = r.Cancellations?.OrderByDescending(c => c.CancelledAt).FirstOrDefault();
             var image = r.Listing?.Images?.OrderBy(i => i.UploadedAt).FirstOrDefault()?.ImageUrl;
+            var history = (r.StatusHistory ?? Enumerable.Empty<RentalStatusHistory>())
+                .OrderBy(h => h.ChangedAt)
+                .Select(h => new
+                {
+                    historyId = h.HistoryId,
+                    rentalId = h.RentalId,
+                    oldStatus = h.OldStatus,
+                    newStatus = h.NewStatus,
+                    changedBy = h.ChangedBy,
+                    changedByName = h.ChangedByUser?.UserName,
+                    changedAt = h.ChangedAt,
+                })
+                .ToList();
+            var isRejected = history.Any(h => string.Equals(h.newStatus, "rejected", StringComparison.OrdinalIgnoreCase))
+                || (cancellation?.Reason?.StartsWith("Rejected", StringComparison.OrdinalIgnoreCase) ?? false);
             return new
             {
                 id = r.RentalId,
@@ -84,9 +100,12 @@ public class RentalsController : ControllerBase
                 dayCount = (r.EndDate.ToDateTime(TimeOnly.MinValue) - r.StartDate.ToDateTime(TimeOnly.MinValue)).Days,
                 total = (double)((r.EndDate.ToDateTime(TimeOnly.MinValue) - r.StartDate.ToDateTime(TimeOnly.MinValue)).Days * (r.Listing?.DailyRate ?? 0)),
                 status = r.Status ?? "submitted",
+                createdAt = r.CreatedAt,
                 trackingNumber = r.TrackingNumber,
                 cancelledAt = cancellation?.CancelledAt,
                 cancellationReason = cancellation?.Reason,
+                isRejected,
+                statusHistory = history,
             };
         });
 
@@ -213,16 +232,10 @@ public class RentalsController : ControllerBase
     }
 
     /// <summary>
-    private static readonly HashSet<string> AllowedRentalStatuses = new(StringComparer.OrdinalIgnoreCase)
-    {
-        "submitted", "under_review", "ready", "active", "completed", "cancelled"
-    };
-
-    /// <summary>
     /// Update rental status.
     /// PUT /api/rentals/{id}/status — canonical.
     /// PATCH /api/admin/bookings/{id}/status — alias used by the admin UI.
-    /// Body: { "status": "..." }
+    /// Body: { "status": "...", "reason": "..." }
     /// </summary>
     [Authorize("AdminOrStaff")]
     [HttpPut("{id}/status")]
@@ -230,37 +243,15 @@ public class RentalsController : ControllerBase
     public async Task<IActionResult> UpdateStatus(int id, [FromBody] UpdateStatusRequest request)
     {
         if (!ModelState.IsValid) return BadRequest(ModelState);
-        var normalizedStatus = (request.Status ?? string.Empty).Trim().ToLowerInvariant();
-        if (!AllowedRentalStatuses.Contains(normalizedStatus))
-            return BadRequest(new { error = $"Invalid status '{request.Status}'. Allowed: submitted, under_review, ready, active, completed, cancelled." });
 
         var rental = await _context.Rentals.FindAsync(id);
         if (rental == null) return NotFound();
 
-        // Record the transition so GET {id}/status-history actually returns rows
-        // (this action is the only writer of Rental.Status).
-        var oldStatus = rental.Status;
         var changedBy = int.TryParse(User.FindFirst("sub")?.Value, out var sub) ? sub : (int?)null;
-        rental.Status = normalizedStatus;
-        _context.RentalStatusHistories.Add(new RentalStatusHistory
-        {
-            RentalId = id,
-            OldStatus = oldStatus,
-            NewStatus = normalizedStatus,
-            ChangedBy = changedBy,
-            ChangedAt = DateTime.UtcNow
-        });
-        _context.ActivityLogs.Add(new ActivityLog
-        {
-            UserId = changedBy,
-            Action = $"RentalStatusChanged:{normalizedStatus}",
-            EntityType = "Rental",
-            EntityId = id,
-            OccurredAt = DateTime.UtcNow
-        });
-        await NotifyCustomerAsync(rental.CustomerUserId, "BookingStatus",
-            $"Your rental #{id} status was updated from '{oldStatus}' to '{normalizedStatus}'.",
-            "Rental status updated");
+        var (ok, error) = await RentalStatusTransitionHelper.ApplyTransitionAsync(
+            _context, rental, request.Status, changedBy, request.Reason);
+        if (!ok) return BadRequest(new { error });
+
         await _context.SaveChangesAsync();
 
         // The admin UI does `await res.json()` and replaces the row, so return the

@@ -205,6 +205,14 @@
 .my-rental-cancellation-details dl > div { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
 .my-rental-cancellation-details dt { color: var(--ink-3); font-size: 11px; }
 .my-rental-cancellation-details dd { max-width: 65%; color: var(--ink-1); font-size: 12px; font-weight: 600; overflow-wrap: anywhere; text-align: right; }
+.my-rental-rejection-banner { display: grid; gap: 4px; padding: 10px 12px; border: 1px solid var(--danger-line); border-radius: 10px; background: var(--danger-soft); color: var(--rental-cancelled-color); font-size: 12px; line-height: 1.45; }
+.my-rental-rejection-banner strong { font-size: 12px; font-weight: 750; }
+.my-rental-history { padding: 10px 12px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); }
+.my-rental-history-title { margin: 0 0 8px; color: var(--ink-1); font-size: 12px; font-weight: 750; }
+.my-rental-history-list { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.my-rental-history-item { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 11px; }
+.my-rental-history-step { color: var(--ink-1); font-weight: 600; }
+.my-rental-history-time { color: var(--ink-4); white-space: nowrap; }
 .my-rental-cancel-reason { display: grid; gap: 6px; margin-bottom: 16px; color: var(--ink-1); font-size: 12px; font-weight: 650; }
 .my-rental-cancel-reason > span > span { color: var(--ink-3); font-weight: 500; }
 .my-rental-cancel-reason textarea { width: 100%; min-height: 76px; padding: 9px 10px; border: 1px solid var(--border); border-radius: 9px; outline: none; color: var(--ink-1); background: var(--surface); font: inherit; font-weight: 400; resize: vertical; }

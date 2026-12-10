@@ -8,7 +8,10 @@ namespace Rentify_Project_api.DTO.Incoming;
 /// </summary>
 public class UpdateStatusRequest
 {
-    /// <summary>New status value, e.g. "Active", "Cancelled", "Published", "Flagged".</summary>
+    /// <summary>New status value, e.g. "Active", "Cancelled", "Rejected", "Published", "Flagged".</summary>
     [System.ComponentModel.DataAnnotations.Required]
     public string Status { get; set; } = string.Empty;
+
+    /// <summary>Optional reason (used when staff/admin rejects or cancels a rental).</summary>
+    public string? Reason { get; set; }
 }

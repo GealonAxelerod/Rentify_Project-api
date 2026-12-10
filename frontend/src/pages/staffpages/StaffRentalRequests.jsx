@@ -41,6 +41,8 @@ export default function StaffRentalRequests() {
   const [loading, setLoading]     = useState(true)
   const [error, setError]         = useState('')
   const [updating, setUpdating]   = useState(null)
+  const [rejectTarget, setRejectTarget] = useState(null)
+  const [rejectReason, setRejectReason] = useState('')
 
   const fetchBookings = useCallback(async () => {
     setLoading(true)
@@ -59,18 +61,29 @@ export default function StaffRentalRequests() {
 
   useEffect(() => { fetchBookings() }, [fetchBookings])
 
-  async function updateStatus(id, newStatus) {
+  async function updateStatus(id, newStatus, reason = undefined) {
     setUpdating(id)
     setError('')
     try {
+      const payload = reason ? { status: newStatus, reason } : { status: newStatus }
       const res = await apiFetch(`/api/staff/bookings/${encodeURIComponent(id)}/status`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ status: newStatus }),
+        body: JSON.stringify(payload),
       })
       if (!res.ok) throw new Error(await getApiErrorMessage(res, 'Update failed'))
       const updated = await res.json()
       setBookings(prev => prev.map(b => (b.id === id ? updated : b)))
+      if (typeof BroadcastChannel !== 'undefined') {
+        const listCh = new BroadcastChannel('rentify_listings_sync')
+        listCh.postMessage('updated')
+        listCh.close()
+        const rentalCh = new BroadcastChannel('rentify_rentals_sync')
+        rentalCh.postMessage('updated')
+        rentalCh.close()
+      }
+      setRejectTarget(null)
+      setRejectReason('')
     } catch (err) {
       setError(err.message)
     } finally {
@@ -214,14 +227,20 @@ export default function StaffRentalRequests() {
 
                 {toTab(b.status) === 'pending' && (
                   <div className="rr-actions">
+                    {b.status === 'submitted' && (
+                      <button className="rr-filter-btn" disabled={updating === b.id}
+                        onClick={() => updateStatus(b.id, 'under_review')}>
+                        <Clock size={14} /> Under Review
+                      </button>
+                    )}
                     <button className="rr-btn-decline" disabled={updating === b.id}
-                      onClick={() => updateStatus(b.id, 'cancelled')}>
-                      <XCircle size={14} /> Decline
+                      onClick={() => { setRejectTarget(b); setRejectReason('') }}>
+                      <XCircle size={14} /> Reject
                     </button>
                     <button className="rr-btn-approve" disabled={updating === b.id}
                       onClick={() => updateStatus(b.id, 'active')}>
                       <CheckCircle2 size={14} />
-                      {updating === b.id ? 'Updating…' : 'Approve'}
+                      {updating === b.id ? 'Updating…' : 'Accept'}
                     </button>
                   </div>
                 )}
@@ -245,7 +264,7 @@ export default function StaffRentalRequests() {
                 {toTab(b.status) === 'declined' && (
                   <div className="rr-actions">
                     <span className="rr-declined-note">
-                      <XCircle size={14} color="#DC2626" /> Request declined
+                      <XCircle size={14} color="#DC2626" /> Request rejected / declined
                     </span>
                   </div>
                 )}
@@ -254,6 +273,62 @@ export default function StaffRentalRequests() {
           </div>
         )}
       </div>
+
+      {rejectTarget && (
+        <div
+          style={{
+            position: 'fixed', inset: 0, zIndex: 100,
+            background: 'rgba(15, 23, 42, 0.55)',
+            display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 20,
+          }}
+          onClick={() => setRejectTarget(null)}
+        >
+          <div
+            onClick={e => e.stopPropagation()}
+            style={{
+              background: '#fff', borderRadius: 16, maxWidth: 420, width: '100%', padding: 22,
+              boxShadow: '0 20px 40px rgba(15, 23, 42, 0.2)',
+            }}
+          >
+            <h3 style={{ margin: '0 0 6px', fontSize: 16, fontWeight: 700, color: '#0F172A' }}>
+              Reject Rental Request
+            </h3>
+            <p style={{ margin: '0 0 12px', fontSize: 13, color: '#475569' }}>
+              Rejecting <strong>{rejectTarget.itemTitle}</strong> for {rejectTarget.renterName} will move it to the customer&apos;s Cancelled tab with a rejection notice and refund option.
+            </p>
+            <textarea
+              value={rejectReason}
+              onChange={e => setRejectReason(e.target.value)}
+              placeholder="Optional reason for rejection (e.g. Item unavailable or under maintenance)"
+              rows={3}
+              maxLength={300}
+              style={{
+                width: '100%', padding: '10px 12px', borderRadius: 10, border: '1px solid #CBD5E1',
+                fontSize: 13, marginBottom: 14, resize: 'vertical', boxSizing: 'border-box',
+              }}
+            />
+            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
+              <button
+                type="button"
+                className="rr-filter-btn"
+                onClick={() => setRejectTarget(null)}
+                disabled={updating === rejectTarget.id}
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                className="rr-btn-decline"
+                disabled={updating === rejectTarget.id}
+                onClick={() => updateStatus(rejectTarget.id, 'rejected', rejectReason.trim() || undefined)}
+              >
+                <XCircle size={14} />
+                {updating === rejectTarget.id ? 'Rejecting…' : 'Confirm Reject'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   )
 }

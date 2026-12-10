@@ -726,6 +726,7 @@ h3 { font-size: 17px; font-weight: 600; }
 .item-card-media { position: relative; display: block; width: 100%; aspect-ratio: 2 / 1; overflow: hidden; background: var(--surface-2); }
 .item-card-image { width: 100%; height: 100%; object-fit: cover; }
 .item-card-availability { position: absolute; top: 10px; left: 10px; padding: 5px 9px; border-radius: 999px; color: #FFFFFF; background: var(--primary); font-size: 12px; font-weight: 700; }
+.item-card-availability.rented { color: #FFFFFF; background: #D97706; }
 .item-card-availability.unavailable { color: var(--ink-1); background: var(--surface); }
 .item-card-favorite { position: absolute; top: 8px; right: 8px; z-index: 2; display: grid; width: 34px; height: 34px; place-items: center; border: 1px solid var(--border); border-radius: 50%; color: var(--primary); background: var(--surface); }
 .item-card-favorite:hover { color: var(--highlight); background: var(--content-bg); }

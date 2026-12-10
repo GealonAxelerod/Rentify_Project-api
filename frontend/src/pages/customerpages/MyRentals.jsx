@@ -28,10 +28,44 @@ const formatExtensionDate = value => {
     : date.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
 };
 
+const formatHistoryTimestamp = value => {
+  if (!value) return '';
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return '';
+  return date.toLocaleString('en-US', {
+    month: 'short',
+    day: 'numeric',
+    hour: 'numeric',
+    minute: '2-digit',
+  });
+};
+
+const formatHistoryStepLabel = status => {
+  const key = String(status || '').toLowerCase();
+  if (key === 'submitted') return 'Submitted (Setup completed)';
+  if (key === 'under_review') return 'Under Review';
+  if (key === 'ready') return 'Ready';
+  if (key === 'active') return 'Active';
+  if (key === 'completed') return 'Completed';
+  if (key === 'rejected') return 'Rejected by Staff';
+  if (key === 'cancelled') return 'Cancelled';
+  return key.replace(/_/g, ' ');
+};
+
+const getRentalProcessHistory = rental => {
+  if (Array.isArray(rental?.statusHistory) && rental.statusHistory.length > 0) {
+    return rental.statusHistory;
+  }
+  if (rental?.createdAt) {
+    return [{ newStatus: rental.status || 'submitted', changedAt: rental.createdAt }];
+  }
+  return [];
+};
+
 export default function MyRentals() {
   const navigate = useNavigate();
   const location = useLocation();
-  const { rentals, items, updateRental, user, addNotification } = useApp();
+  const { rentals, items, updateRental, refreshItems, refreshRentals, user, addNotification } = useApp();
   const [activeTab, setActiveTab] = useState(location.state?.activeRentalTab || 'active');
   const [confirmCancel, setConfirmCancel] = useState(null);
   const [cancellationReason, setCancellationReason] = useState('');
@@ -384,7 +418,7 @@ export default function MyRentals() {
     return match ? match.id : null;
   };
 
-  const cancelRental = async (rental) => {
+  const cancelRental = async (rental, requestRefundAfter = false) => {
     setCancelError('');
     setCancelling(true);
     try {
@@ -397,21 +431,43 @@ export default function MyRentals() {
         throw new Error(await getApiErrorMessage(response, 'Failed to cancel rental.'));
       }
       const updatedRental = await response.json();
+      const cancelledAt = updatedRental.cancelledAt || new Date().toISOString();
+      const nextHistory = [
+        ...(Array.isArray(rental.statusHistory) ? rental.statusHistory : []),
+        {
+          oldStatus: rental.status,
+          newStatus: 'cancelled',
+          changedAt: cancelledAt,
+        },
+      ];
       // Update local state with the backend response
-      updateRental(rental.id, {
+      const nextRentalState = {
         status: 'cancelled',
-        cancelledAt: updatedRental.cancelledAt || new Date().toISOString(),
+        cancelledAt,
         cancellationReason: cancellationReason.trim() || null,
+        statusHistory: nextHistory,
         ...updatedRental,
-      });
+      };
+      updateRental(rental.id, nextRentalState);
+      refreshItems?.();
+      refreshRentals?.();
+      if (typeof BroadcastChannel !== 'undefined') {
+        const ch = new BroadcastChannel('rentify_listings_sync');
+        ch.postMessage('updated');
+        ch.close();
+      }
       setConfirmCancel(null);
       setCancellationReason('');
       setCancelError('');
+      setActiveTab('cancelled');
       addNotification({
         type: 'rental_cancelled',
         title: 'Rental Cancelled',
         message: `Your rental for ${rental.item} has been cancelled.`,
       });
+      if (requestRefundAfter) {
+        openRefundModal({ ...rental, ...nextRentalState });
+      }
     } catch (err) {
       setCancelError(err.message || 'Failed to cancel rental.');
     } finally {
@@ -533,7 +589,10 @@ export default function MyRentals() {
               visibleRentals.map(rental => {
                 const stepIndex = getStepIndex(rental.status);
                 const isCancelled = rental.status === 'cancelled';
-                const isInReview = rental.status === 'submitted' || rental.status === 'under_review';
+                const isRejected = isCancelled && Boolean(
+                  rental.isRejected || String(rental.cancellationReason || '').toLowerCase().startsWith('rejected')
+                );
+                const processHistory = getRentalProcessHistory(rental);
                 const hasReview = Boolean(rental.rated || rental.review || rentalReviews.some(review => String(review.rentalId) === String(rental.id)));
                 const extensionRequest = rental.isExtensionRequest
                   ? rental.extensionRequest
@@ -582,10 +641,20 @@ export default function MyRentals() {
                           <div className="my-rental-cancelled-status" role="status">
                             <span className="my-rental-cancelled-badge">
                               <XCircle size={15} aria-hidden="true" />
-                              Cancelled
+                              {isRejected ? 'Rejected by Staff' : 'Cancelled'}
                             </span>
-                            <span className="my-rental-terminal-state">Terminal State</span>
+                            <span className="my-rental-terminal-state">
+                              {isRejected ? 'Request Rejected' : 'Terminal State'}
+                            </span>
                           </div>
+                          {isRejected && (
+                            <div className="my-rental-rejection-banner" role="alert">
+                              <strong>Your rental request was rejected by staff.</strong>
+                              <span>
+                                {rental.cancellationReason || 'You can request a refund or leave a review below.'}
+                              </span>
+                            </div>
+                          )}
                           <section className="my-rental-cancellation-details" aria-label="Cancellation details">
                             <h3>Rental Details</h3>
                             <dl>
@@ -649,6 +718,20 @@ export default function MyRentals() {
                         </div>
                       )}
 
+                      {!rental.isExtensionRequest && processHistory.length > 0 && (
+                        <div className="my-rental-history" aria-label="Process history">
+                          <p className="my-rental-history-title">Process History</p>
+                          <ul className="my-rental-history-list">
+                            {processHistory.map((entry, idx) => (
+                              <li key={entry.historyId ?? `${entry.newStatus}-${idx}`} className="my-rental-history-item">
+                                <span className="my-rental-history-step">{formatHistoryStepLabel(entry.newStatus)}</span>
+                                <span className="my-rental-history-time">{formatHistoryTimestamp(entry.changedAt)}</span>
+                              </li>
+                            ))}
+                          </ul>
+                        </div>
+                      )}
+
                       <div className="my-rental-actions">
                         {isCancelled && (
                           <button
@@ -690,7 +773,7 @@ export default function MyRentals() {
                             <FileText size={14} /> Details
                           </button>
                         )}
-                        {isInReview && (
+                        {!rental.isExtensionRequest && (rental.status === 'submitted' || rental.status === 'under_review' || rental.status === 'ready' || rental.status === 'active') && (
                           <button
                             onClick={() => setStatusModalRental(rental)}
                             className="my-rental-action my-rental-action--status"
@@ -698,7 +781,7 @@ export default function MyRentals() {
                             <Eye size={14} /> View status
                           </button>
                         )}
-                        {rental.status === 'completed' && (
+                        {(rental.status === 'completed' || isCancelled) && (
                           <button
                             onClick={() => openReviewModal(rental)}
                             className="my-rental-action"
@@ -939,7 +1022,7 @@ export default function MyRentals() {
                 <p style={{ fontSize: 12, color: 'var(--danger)', fontWeight: 500 }}>{cancelError}</p>
               </div>
             )}
-            <div style={{ display: 'flex', gap: 8 }}>
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
               <button onClick={dismissCancelConfirmation} disabled={cancelling} style={{
                 flex: 1, padding: '10px', borderRadius: 10, fontSize: 13, fontWeight: 600,
                 border: '1.5px solid var(--line-1)', background: 'var(--surface)', color: 'var(--ink-1)',
@@ -948,7 +1031,7 @@ export default function MyRentals() {
               onMouseEnter={e => { if (!cancelling) { e.currentTarget.style.borderColor = 'var(--accent-line)'; e.currentTarget.style.background = 'var(--surface-2)'; }}}
               onMouseLeave={e => { if (!cancelling) { e.currentTarget.style.borderColor = ''; e.currentTarget.style.background = ''; }}}
               >Keep rental</button>
-              <button onClick={() => cancelRental(confirmCancel)} disabled={cancelling} style={{
+              <button onClick={() => cancelRental(confirmCancel, false)} disabled={cancelling} style={{
                 flex: 1, padding: '10px', borderRadius: 10, fontSize: 13, fontWeight: 700,
                 border: 'none', background: 'var(--danger)', color: 'white',
                 transition: 'all 0.15s', opacity: cancelling ? 0.7 : 1, cursor: cancelling ? 'not-allowed' : 'pointer',
@@ -956,6 +1039,14 @@ export default function MyRentals() {
               onMouseEnter={e => { if (!cancelling) { e.currentTarget.style.boxShadow = 'var(--danger-shadow)'; e.currentTarget.style.transform = 'translateY(-1px)'; }}}
               onMouseLeave={e => { if (!cancelling) { e.currentTarget.style.boxShadow = ''; e.currentTarget.style.transform = ''; }}}
               >{cancelling ? 'Cancelling...' : 'Cancel rental'}</button>
+              {(confirmCancel.status === 'submitted' || confirmCancel.status === 'under_review') && (
+                <button onClick={() => cancelRental(confirmCancel, true)} disabled={cancelling} style={{
+                  flex: '1 1 100%', padding: '10px', borderRadius: 10, fontSize: 13, fontWeight: 700,
+                  border: '1.5px solid var(--accent)', background: 'var(--accent-softer)', color: 'var(--accent)',
+                  transition: 'all 0.15s', opacity: cancelling ? 0.7 : 1, cursor: cancelling ? 'not-allowed' : 'pointer',
+                }}
+                >{cancelling ? 'Cancelling...' : 'Cancel & Request Refund'}</button>
+              )}
             </div>
           </div>
         </div>

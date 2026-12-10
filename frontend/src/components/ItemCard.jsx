@@ -18,7 +18,8 @@ export default function ItemCard({ item }) {
 
   // "Active" = open for renting. Admin-listed items carry an explicit
   // isActive flag; plain customer listings fall back to availability.
-  const active = item.isActive !== undefined ? item.isActive : item.available !== false;
+  const isRented = Boolean(item.isRented);
+  const active = (item.isActive !== undefined ? item.isActive : item.available !== false) && !isRented;
 
   // Min 2 / max 4 feature chips on the card; everything else lives in the
   // details modal so the card stays compact.
@@ -33,14 +34,14 @@ export default function ItemCard({ item }) {
     <article className="item-card">
       <button className="item-card-media" onClick={openItem} aria-label={`View ${item.title}`}>
         <img className="item-card-image" src={item.image} alt={item.title} loading="lazy" decoding="async" />
-        <span className={`item-card-availability${active ? '' : ' unavailable'}`}>
-          {active ? 'Available' : 'Unavailable'}
+        <span className={`item-card-availability${isRented ? ' rented' : active ? '' : ' unavailable'}`}>
+          {isRented ? 'Rented' : active ? 'Available' : 'Unavailable'}
         </span>
         <span
           className={`item-card-status-dot${active ? '' : ' is-inactive'}`}
           role="img"
-          aria-label={active ? 'Active for rental' : 'Inactive — not currently open for rental'}
-          title={active ? 'Active for rental' : 'Inactive — not currently open for rental'}
+          aria-label={isRented ? 'Currently rented' : active ? 'Active for rental' : 'Inactive — not currently open for rental'}
+          title={isRented ? 'Currently rented' : active ? 'Active for rental' : 'Inactive — not currently open for rental'}
         />
       </button>
       <button
@@ -88,7 +89,7 @@ export default function ItemCard({ item }) {
           ₱{item.price}<small>/{item.pricePeriod || 'day'}</small>
         </div>
         <button className="item-card-rent" onClick={openItem} disabled={!active}>
-          Rent now <ChevronRight size={16} aria-hidden="true" />
+          {isRented ? 'Rented' : 'Rent now'} <ChevronRight size={16} aria-hidden="true" />
         </button>
       </div>
 
@@ -110,7 +111,7 @@ export default function ItemCard({ item }) {
               aria-hidden="true"
             />
             <span style={{ fontSize: 12, fontWeight: 700, color: active ? 'var(--ink-1)' : 'var(--ink-3)' }}>
-              {active ? 'Active — open for rental' : 'Inactive — not currently open for rental'}
+              {isRented ? 'Currently Rented — ongoing rental' : active ? 'Active — open for rental' : 'Inactive — not currently open for rental'}
             </span>
             <span style={{ marginLeft: 'auto', display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 12, color: 'var(--ink-3)' }}>
               <Star size={12} fill="var(--rating-star)" color="var(--rating-star)" aria-hidden="true" />
@@ -155,6 +156,7 @@ ItemCard.propTypes = {
     distance: PropTypes.string,
     location: PropTypes.string,
     available: PropTypes.bool,
+    isRented: PropTypes.bool,
     isActive: PropTypes.bool,
     features: PropTypes.arrayOf(PropTypes.string),
     description: PropTypes.string,

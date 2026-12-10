@@ -153,11 +153,6 @@ public class StaffController : ControllerBase
         });
     }
 
-    private static readonly HashSet<string> AllowedRentalStatuses = new(StringComparer.OrdinalIgnoreCase)
-    {
-        "submitted", "under_review", "ready", "active", "completed", "cancelled"
-    };
-
     /// <summary>
     /// Update a booking's status from the staff workspace.
     /// PATCH /api/staff/bookings/{id}/status
@@ -167,46 +162,15 @@ public class StaffController : ControllerBase
     public async Task<IActionResult> UpdateBookingStatus(int id, [FromBody] UpdateStatusRequest request)
     {
         if (!ModelState.IsValid) return BadRequest(ModelState);
-        var normalizedStatus = (request.Status ?? string.Empty).Trim().ToLowerInvariant();
-        if (!AllowedRentalStatuses.Contains(normalizedStatus))
-            return BadRequest(new { error = $"Invalid status '{request.Status}'. Allowed: submitted, under_review, ready, active, completed, cancelled." });
 
         var rental = await _context.Rentals.FindAsync(id);
         if (rental == null) return NotFound();
 
-        var oldStatus = rental.Status;
         var changedBy = int.TryParse(User.FindFirst("sub")?.Value, out var sub) ? sub : (int?)null;
-        rental.Status = normalizedStatus;
-        _context.RentalStatusHistories.Add(new RentalStatusHistory
-        {
-            RentalId = id,
-            OldStatus = oldStatus,
-            NewStatus = normalizedStatus,
-            ChangedBy = changedBy,
-            ChangedAt = DateTime.UtcNow
-        });
-        _context.ActivityLogs.Add(new ActivityLog
-        {
-            UserId = changedBy,
-            Action = $"RentalStatusChanged:{normalizedStatus}",
-            EntityType = "Rental",
-            EntityId = id,
-            OccurredAt = DateTime.UtcNow
-        });
-        var notifType = await _context.NotificationTypes.FirstOrDefaultAsync(nt => nt.TypeName == "BookingStatus");
-        if (notifType == null)
-        {
-            notifType = new NotificationType { TypeName = "BookingStatus", Description = "Rental status updated" };
-            _context.NotificationTypes.Add(notifType);
-            await _context.SaveChangesAsync();
-        }
-        _context.Notifications.Add(new Notification
-        {
-            UserId = rental.CustomerUserId,
-            NotificationTypeId = notifType.NotificationTypeId,
-            Message = $"Your rental #{id} status was updated from '{oldStatus}' to '{normalizedStatus}'.",
-            CreatedAt = DateTime.UtcNow
-        });
+        var (ok, error) = await RentalStatusTransitionHelper.ApplyTransitionAsync(
+            _context, rental, request.Status, changedBy, request.Reason);
+        if (!ok) return BadRequest(new { error });
+
         await _context.SaveChangesAsync();
 
         var updated = await _context.Rentals

@@ -42,6 +42,17 @@ public class ListingsController : ControllerBase
             .AsNoTracking()
             .ToListAsync();
 
+        var ongoingListingIds = (await _context.Rentals
+            .AsNoTracking()
+            .Where(r => r.Status != null
+                && r.Status.ToLower() != "completed"
+                && r.Status.ToLower() != "cancelled"
+                && r.Status.ToLower() != "rejected")
+            .Select(r => r.ListingId)
+            .Distinct()
+            .ToListAsync())
+            .ToHashSet();
+
         // Published-review stats are computed against a flat snapshot and
         // grouped in memory: the EF provider cannot translate the nested
         // ordered-collection projection the storefront needs, so we load the
@@ -129,7 +140,8 @@ public class ListingsController : ControllerBase
                     listing,
                     ownerDisplayNames.TryGetValue(listing.OwnerUserId, out var ownerName) ? ownerName : listing.Owner.Email,
                     stats,
-                    resolvedCategory);
+                    resolvedCategory,
+                    ongoingListingIds.Contains(listing.ListingId));
             }
             catch
             {
@@ -187,7 +199,8 @@ public class ListingsController : ControllerBase
         Listing listing,
         string ownerDisplayName,
         ReviewStatsGroup? stats,
-        Category? resolvedCategory = null)
+        Category? resolvedCategory = null,
+        bool isRented = false)
     {
         var images = (listing.Images ?? new List<ListingImage>())
             .OrderBy(i => i.UploadedAt)
@@ -225,6 +238,7 @@ public class ListingsController : ControllerBase
             DailyRate = listing.DailyRate,
             Type = listing.Type,
             Status = listing.Status,
+            IsRented = isRented,
             CreatedAt = listing.CreatedAt,
             Category = category == null ? null : new ListingCategoryResponse
             {

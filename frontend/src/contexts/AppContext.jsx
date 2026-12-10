@@ -135,9 +135,10 @@ const normalizeListing = (row) => {
   // then email) so a staff/admin owner never shows up as a bare email.
   const ownerName = owner.displayName || owner.userName || owner.email || '';
   const status = (row.status || '').toLowerCase();
+  const isRented = Boolean(row.isRented);
   // Real backend statuses that mean "open for rental". Everything else (pending
-  // etc.) is shown but flagged unavailable so the storefront never offers it.
-  const available = status === 'active' || status === 'approved';
+  // etc., or currently rented items) is flagged unavailable/rented so the storefront reflects it.
+  const available = (status === 'active' || status === 'approved') && !isRented;
   const categoryName = row.category?.categoryName;
   // Contract: `reviews` stays a NUMBER (ItemCard prints it in "4.9 (28)");
   // the individual entries ride along as `reviewList` for the detail page.
@@ -170,6 +171,7 @@ const normalizeListing = (row) => {
     description: row.description || '',
     features: Array.isArray(row.features) ? row.features : [],
     available,
+    isRented,
     status: row.status,
     createdAt: row.createdAt,
   };
@@ -227,7 +229,7 @@ export function AppProvider({ children }) {
   // Fetch the logged-in customer's rentals from the real backend.
   // Skipped in demo mode (rentals come from mockRentals + localStorage).
   // Re-runs whenever the user id changes (login / logout).
-  useEffect(() => {
+  const refreshRentals = useCallback(() => {
     if (isDemoMode || !user?.id) return;
     // Only customers have rentals; staff/admin have no rental records.
     if (user.role && user.role !== 'User') return;
@@ -241,6 +243,10 @@ export function AppProvider({ children }) {
       })
       .catch(() => { /* network error — keep whatever is already in state */ });
   }, [user?.id, user?.role]);
+
+  useEffect(() => {
+    refreshRentals();
+  }, [refreshRentals]);
 
   // Fetch the logged-in user's in-app notifications from the real backend.
   useEffect(() => {
@@ -316,24 +322,38 @@ export function AppProvider({ children }) {
     const handleFocus = () => {
       refreshItems();
       refreshCategories();
+      refreshRentals();
     };
     window.addEventListener('focus', handleFocus);
 
+    // Poll periodically so realtime renting status and staff decisions reflect
+    // without requiring a manual page reload.
+    const pollId = window.setInterval(() => {
+      if (document.visibilityState === 'hidden') return;
+      refreshItems();
+      refreshRentals();
+    }, 8000);
+
     let catChannel = null;
     let listChannel = null;
+    let rentalChannel = null;
     if (typeof BroadcastChannel !== 'undefined') {
       catChannel = new BroadcastChannel('rentify_categories_sync');
       catChannel.onmessage = () => refreshCategories();
       listChannel = new BroadcastChannel('rentify_listings_sync');
       listChannel.onmessage = () => refreshItems();
+      rentalChannel = new BroadcastChannel('rentify_rentals_sync');
+      rentalChannel.onmessage = () => refreshRentals();
     }
 
     return () => {
       window.removeEventListener('focus', handleFocus);
+      window.clearInterval(pollId);
       if (catChannel) catChannel.close();
       if (listChannel) listChannel.close();
+      if (rentalChannel) rentalChannel.close();
     };
-  }, [refreshItems, refreshCategories]);
+  }, [refreshItems, refreshCategories, refreshRentals]);
 
   useEffect(() => {
     document.documentElement.setAttribute('data-theme', theme);
@@ -414,7 +434,15 @@ export function AppProvider({ children }) {
       }
       return next;
     });
-  }, []);
+    if (!isDemoMode) {
+      refreshItems();
+      if (typeof BroadcastChannel !== 'undefined') {
+        const ch = new BroadcastChannel('rentify_listings_sync');
+        ch.postMessage('updated');
+        ch.close();
+      }
+    }
+  }, [refreshItems]);
 
   const register = useCallback(async ({ name, email, password }) => {
     // The "Full name" field on the register form must split into the two
@@ -533,7 +561,15 @@ export function AppProvider({ children }) {
       if (isDemoMode) localStorage.setItem('rentify_demo_favorites', JSON.stringify([...next]));
       return next;
     });
-  }, []);
+    if (!isDemoMode) {
+      refreshItems();
+      if (typeof BroadcastChannel !== 'undefined') {
+        const ch = new BroadcastChannel('rentify_listings_sync');
+        ch.postMessage('updated');
+        ch.close();
+      }
+    }
+  }, [refreshItems]);
 
   const addRental = useCallback((rental) => {
     const newRental = {
@@ -553,7 +589,15 @@ export function AppProvider({ children }) {
       }
       return next;
     });
-  }, []);
+    if (!isDemoMode) {
+      refreshItems();
+      if (typeof BroadcastChannel !== 'undefined') {
+        const ch = new BroadcastChannel('rentify_listings_sync');
+        ch.postMessage('updated');
+        ch.close();
+      }
+    }
+  }, [refreshItems]);
 
   const updateRental = useCallback((id, updates) => {
     setRentals(prev => {
@@ -573,7 +617,15 @@ export function AppProvider({ children }) {
       }
       return next;
     });
-  }, []);
+    if (!isDemoMode) {
+      refreshItems();
+      if (typeof BroadcastChannel !== 'undefined') {
+        const ch = new BroadcastChannel('rentify_listings_sync');
+        ch.postMessage('updated');
+        ch.close();
+      }
+    }
+  }, [refreshItems]);
 
   const isFavorited = useCallback((id) => favorites.has(id), [favorites]);
 
@@ -584,7 +636,15 @@ export function AppProvider({ children }) {
       localStorage.setItem('rentify_cart', JSON.stringify(next));
       return next;
     });
-  }, []);
+    if (!isDemoMode) {
+      refreshItems();
+      if (typeof BroadcastChannel !== 'undefined') {
+        const ch = new BroadcastChannel('rentify_listings_sync');
+        ch.postMessage('updated');
+        ch.close();
+      }
+    }
+  }, [refreshItems]);
 
   const removeFromCart = useCallback((itemId) => {
     setCart(prev => {
@@ -592,7 +652,15 @@ export function AppProvider({ children }) {
       localStorage.setItem('rentify_cart', JSON.stringify(next));
       return next;
     });
-  }, []);
+    if (!isDemoMode) {
+      refreshItems();
+      if (typeof BroadcastChannel !== 'undefined') {
+        const ch = new BroadcastChannel('rentify_listings_sync');
+        ch.postMessage('updated');
+        ch.close();
+      }
+    }
+  }, [refreshItems]);
 
   const isInCart = useCallback((itemId) => cart.some(c => c.id === itemId), [cart]);
 
@@ -608,7 +676,7 @@ export function AppProvider({ children }) {
     messageError: null,
     refreshUnreadMessageCount,
     favorites, toggleFavorite, isFavorited,
-    rentals, addRental, updateRental,
+    rentals, refreshRentals, addRental, updateRental,
     notifications, addNotification, deleteNotification,
     markNotificationRead, markAllNotificationsRead, clearNotifications,
     cart, addToCart, removeFromCart, isInCart,
@@ -618,7 +686,7 @@ export function AppProvider({ children }) {
     notifications, cart, theme,
     updateUser, login, loginOwner, register, registerOwner, logout,
     refreshUnreadMessageCount, toggleFavorite, isFavorited,
-    addRental, updateRental, addNotification, deleteNotification,
+    addRental, updateRental, refreshRentals, addNotification, deleteNotification,
     markNotificationRead, markAllNotificationsRead, clearNotifications,
     addToCart, removeFromCart, isInCart, toggleTheme,
   ]);

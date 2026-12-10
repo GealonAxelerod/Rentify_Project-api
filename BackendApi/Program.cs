@@ -99,7 +99,7 @@ builder.Services.AddAuthorization(options =>
 });
 
 // Brute-force throttling, keyed by client IP.
-// "auth": 5 login attempts / 15 min — caps password guessing on the
+// "auth": 5 login attempts / 2 min — caps password guessing on the
 //         credential endpoints.
 // "otp":  5 requests / 15 min — caps the 6-digit code endpoints. A 6-digit
 //         OTP has 1,000,000 combinations, so without this a scanner could
@@ -117,7 +117,7 @@ builder.Services.AddRateLimiter(options =>
     options.AddFixedWindowLimiter("auth", limiter =>
     {
         limiter.PermitLimit = 5;
-        limiter.Window = TimeSpan.FromMinutes(15);
+        limiter.Window = TimeSpan.FromMinutes(2);
         limiter.QueueLimit = 0;
     });
 

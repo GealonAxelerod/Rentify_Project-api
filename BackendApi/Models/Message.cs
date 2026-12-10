@@ -10,6 +10,8 @@ public class Message
     public DateTime CreatedAt { get; set; }
     public DateTime? ReadAt { get; set; }
     public int? SupportRequestId { get; set; }
+    public string? AttachmentUrl { get; set; }
+    public string? AttachmentName { get; set; }
 
     // Navigation properties
     public User Sender { get; set; } = null!;

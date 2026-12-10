@@ -161,6 +161,8 @@ public class AppDbContext : DbContext
         {
             entity.HasKey(m => m.MessageId);
             entity.Property(m => m.MessageText).IsRequired();
+            entity.Property(m => m.AttachmentUrl).HasMaxLength(500);
+            entity.Property(m => m.AttachmentName).HasMaxLength(255);
             entity.HasOne(m => m.Sender)
                   .WithMany(u => u.SentMessages)
                   .HasForeignKey(m => m.SenderId);

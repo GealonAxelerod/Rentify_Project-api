@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using Rentify_Project_api.Data;
 using Rentify_Project_api.Models;
+using Rentify_Project_api.Services;
 
 namespace Rentify_Project_api.Controllers;
 
@@ -22,7 +23,13 @@ public class MessagesController : ControllerBase
     private const string StaffTeamName = "Rentify Staff";
 
     private readonly AppDbContext _context;
-    public MessagesController(AppDbContext context) => _context = context;
+    private readonly IWebHostEnvironment? _env;
+
+    public MessagesController(AppDbContext context, IWebHostEnvironment? env = null)
+    {
+        _context = context;
+        _env = env;
+    }
 
     /// <summary>The caller's user id (JWT "sub" claim; MapInboundClaims is off, so the claim name is preserved).</summary>
     private int CurrentUserId()
@@ -99,7 +106,9 @@ public class MessagesController : ControllerBase
                 {
                     id = c.CustomerId,
                     otherParticipantName = $"{c.FirstName} {c.LastName}".Trim(),
-                    lastMessage = last?.MessageText,
+                    lastMessage = !string.IsNullOrWhiteSpace(last?.MessageText)
+                        ? last!.MessageText
+                        : (last?.AttachmentName != null ? $"📎 {last.AttachmentName}" : null),
                     unreadCount = unread,
                     ownerOnline = c.Status,
                     lastMessageAt = last?.CreatedAt
@@ -121,7 +130,9 @@ public class MessagesController : ControllerBase
         {
             id = me,
             otherParticipantName = StaffTeamName,
-            lastMessage = customerLast?.MessageText,
+            lastMessage = !string.IsNullOrWhiteSpace(customerLast?.MessageText)
+                ? customerLast!.MessageText
+                : (customerLast?.AttachmentName != null ? $"📎 {customerLast.AttachmentName}" : null),
             unreadCount = customerUnread,
             ownerOnline = staffOnline,
             lastMessageAt = customerLast?.CreatedAt
@@ -199,8 +210,8 @@ public class MessagesController : ControllerBase
             {
                 id = m.MessageId,
                 text = m.MessageText,
-                attachmentUrl = (string?)null,
-                attachmentName = (string?)null,
+                attachmentUrl = m.AttachmentUrl,
+                attachmentName = m.AttachmentName,
                 sentAt = m.CreatedAt,
                 isMine,
                 isRead = isMine ? m.ReadAt != null : true
@@ -248,19 +259,42 @@ public class MessagesController : ControllerBase
         }
 
         var text = (Request.Form["text"].ToString() ?? string.Empty).Trim();
-        if (string.IsNullOrWhiteSpace(text))
-            return BadRequest(new { error = "Message text is required." });
+        var attachment = Request.Form.Files.GetFile("attachment");
+        if (string.IsNullOrWhiteSpace(text) && attachment == null)
+            return BadRequest(new { error = "Message text or an attachment is required." });
+
+        string? attachmentUrl = null;
+        string? attachmentName = null;
+        if (attachment != null)
+        {
+            try
+            {
+                (attachmentUrl, attachmentName) = await MessageAttachmentHelper.SaveAsync(attachment, _env);
+            }
+            catch (ArgumentException ex)
+            {
+                return BadRequest(new { error = ex.Message });
+            }
+        }
 
         var message = new Message
         {
             SenderId = sender,
             RecipientId = receiver,
             MessageText = text,
+            AttachmentUrl = attachmentUrl,
+            AttachmentName = attachmentName,
             CreatedAt = DateTime.UtcNow
         };
         _context.Messages.Add(message);
         await _context.SaveChangesAsync();
 
-        return Created($"/api/messages/{conversationId}", new { ok = true, id = message.MessageId });
+        return Created($"/api/messages/{conversationId}", new
+        {
+            ok = true,
+            id = message.MessageId,
+            attachmentUrl,
+            attachmentName
+        });
     }
 }

@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo, useCallback } from 'react'
+import { useState, useEffect, useMemo, useCallback, useRef } from 'react'
 import {
   MessageSquare,
   RefreshCw,
@@ -7,6 +7,8 @@ import {
   RotateCcw,
   Inbox,
   Clock,
+  Paperclip,
+  X,
 } from 'lucide-react'
 import { useApp } from '../../contexts/AppContext'
 import { apiFetch, isDemoMode } from '../../lib/api'
@@ -32,6 +34,8 @@ const statusBadge = status =>
     ? { className: 'rr-status-pending', label: 'Open' }
     : { className: 'rr-status-accepted', label: 'Resolved' }
 
+const isImageAttachment = (url, name) => /\.(png|jpe?g|gif|webp)$/i.test(name || url || '')
+
 const timeAgoLabel = iso => {
   if (!iso) return ''
   const diff = Date.now() - new Date(iso).getTime()
@@ -50,8 +54,10 @@ export default function StaffMessages() {
   const [activeTab, setActiveTab] = useState('all')
   const [selectedId, setSelectedId] = useState(null)
   const [drafts, setDrafts] = useState({})
+  const [attachments, setAttachments] = useState({})
   const [sending, setSending] = useState(null)
   const [error, setError] = useState('')
+  const fileInputRef = useRef(null)
 
   const loadThreads = useCallback(async () => {
     try {
@@ -113,12 +119,24 @@ export default function StaffMessages() {
 
   async function sendReply(thread) {
     const text = (drafts[thread.id] || '').trim()
-    if (!text) return
+    const attachment = attachments[thread.id] || null
+    if (!text && !attachment) return
     setSending(thread.id)
     setError('')
     try {
       if (isDemoMode) {
-        replyToComplaint(thread.id, text, user?.name || 'Rentify Staff')
+        replyToComplaint(thread.id, text || `[Attachment: ${attachment?.name}]`, user?.name || 'Rentify Staff')
+      } else if (attachment) {
+        const body = new FormData()
+        body.append('text', text)
+        body.append('attachment', attachment)
+        const res = await apiFetch(`/api/staff/messages/${encodeURIComponent(thread.id)}/reply-with-attachment`, {
+          method: 'POST',
+          body,
+        })
+        if (!res.ok) {
+          throw new Error(await getApiErrorMessage(res, 'Unable to send this reply'))
+        }
       } else {
         const res = await apiFetch(`/api/staff/messages/${encodeURIComponent(thread.id)}/reply`, {
           method: 'POST',
@@ -130,6 +148,8 @@ export default function StaffMessages() {
         }
       }
       setDrafts(previous => ({ ...previous, [thread.id]: '' }))
+      setAttachments(previous => ({ ...previous, [thread.id]: null }))
+      if (fileInputRef.current) fileInputRef.current.value = ''
       await loadThreads()
       addNotification({
         type: 'staff_complaint_reply',
@@ -279,7 +299,35 @@ export default function StaffMessages() {
                     key={message.id}
                     className={`sm-message ${message.from === 'staff' ? 'sm-message-staff' : 'sm-message-customer'}`}
                   >
-                    <div className="sm-message-bubble">{message.text}</div>
+                    <div className="sm-message-bubble">
+                      {message.text && <div>{message.text}</div>}
+                      {message.attachmentUrl && (
+                        isImageAttachment(message.attachmentUrl, message.attachmentName) ? (
+                          <a
+                            href={message.attachmentUrl}
+                            target="_blank"
+                            rel="noreferrer"
+                            style={{ display: 'block', marginTop: message.text ? 6 : 0 }}
+                          >
+                            <img
+                              src={message.attachmentUrl}
+                              alt={message.attachmentName || 'Attachment'}
+                              style={{ maxWidth: 240, maxHeight: 180, borderRadius: 8, objectFit: 'cover', display: 'block' }}
+                            />
+                          </a>
+                        ) : (
+                          <a
+                            href={message.attachmentUrl}
+                            target="_blank"
+                            rel="noreferrer"
+                            style={{ display: 'inline-flex', alignItems: 'center', gap: 6, marginTop: message.text ? 6 : 0, color: 'inherit', textDecoration: 'underline' }}
+                          >
+                            <Paperclip size={13} />
+                            {message.attachmentName || 'Download attachment'}
+                          </a>
+                        )
+                      )}
+                    </div>
                     <div className="sm-message-meta">
                       <span>{message.senderName}</span>
                       <span className="sm-message-time">
@@ -300,11 +348,52 @@ export default function StaffMessages() {
                     onChange={event => setDrafts(previous => ({ ...previous, [selected.id]: event.target.value }))}
                     aria-label="Complaint reply"
                   />
+                  <input
+                    ref={fileInputRef}
+                    type="file"
+                    accept="image/*,.pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt,.csv"
+                    style={{ display: 'none' }}
+                    onChange={event => {
+                      const file = event.target.files?.[0] || null
+                      setAttachments(previous => ({ ...previous, [selected.id]: file }))
+                    }}
+                  />
+                  {attachments[selected.id] && (
+                    <div style={{
+                      display: 'inline-flex', alignItems: 'center', gap: 8, marginBottom: 8,
+                      padding: '4px 10px', borderRadius: 8, fontSize: 12,
+                      background: 'rgba(59, 130, 246, 0.12)', color: 'var(--ink-1)',
+                    }}>
+                      <Paperclip size={13} />
+                      <span>{attachments[selected.id].name}</span>
+                      <button
+                        type="button"
+                        aria-label="Remove attachment"
+                        onClick={() => {
+                          setAttachments(previous => ({ ...previous, [selected.id]: null }))
+                          if (fileInputRef.current) fileInputRef.current.value = ''
+                        }}
+                        style={{ background: 'none', border: 'none', color: 'inherit', cursor: 'pointer', padding: 0, display: 'inline-flex' }}
+                      >
+                        <X size={13} />
+                      </button>
+                    </div>
+                  )}
                   <div className="sm-reply-actions">
-                    <span className="sm-reply-hint">Replies stay inside this thread — the customer sees them in their complaint status.</span>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                      <button
+                        type="button"
+                        className="rr-filter-btn"
+                        onClick={() => fileInputRef.current?.click()}
+                        disabled={sending === selected.id}
+                      >
+                        <Paperclip size={14} /> Attach file
+                      </button>
+                      <span className="sm-reply-hint">Replies stay inside this thread — the customer sees them in their complaint status.</span>
+                    </div>
                     <button
                       className="sm-btn sm-btn-send"
-                      disabled={sending === selected.id || !(drafts[selected.id] || '').trim()}
+                      disabled={sending === selected.id || (!(drafts[selected.id] || '').trim() && !attachments[selected.id])}
                       onClick={() => sendReply(selected)}
                     >
                       {sending === selected.id ? 'Sending…' : (

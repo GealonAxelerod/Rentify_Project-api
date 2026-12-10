@@ -16,6 +16,10 @@ function formatTime(value) {
   return date.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
 }
 
+function isImageAttachment(url, name) {
+  return /\.(png|jpe?g|gif|webp)$/i.test(name || url || '');
+}
+
 function formatPreview(conversation) {
   return conversation?.lastMessage || 'Start a conversation';
 }
@@ -299,14 +303,32 @@ export default function Messages({ isOpen, onClose }) {
                     <article className="messages-bubble">
                       {message.text && <p className="messages-bubble-text">{message.text}</p>}
                       {message.attachmentUrl && (
-                        <a
-                          className="messages-attachment-link"
-                          href={message.attachmentUrl}
-                          target="_blank"
-                          rel="noreferrer"
-                        >
-                          {message.attachmentName || 'View attachment'}
-                        </a>
+                        isImageAttachment(message.attachmentUrl, message.attachmentName) ? (
+                          <a
+                            className="messages-attachment-link"
+                            href={message.attachmentUrl}
+                            target="_blank"
+                            rel="noreferrer"
+                            style={{ display: 'block', marginTop: message.text ? 6 : 0 }}
+                          >
+                            <img
+                              src={message.attachmentUrl}
+                              alt={message.attachmentName || 'Attachment'}
+                              style={{ maxWidth: 210, maxHeight: 160, borderRadius: 8, objectFit: 'cover', display: 'block' }}
+                            />
+                          </a>
+                        ) : (
+                          <a
+                            className="messages-attachment-link"
+                            href={message.attachmentUrl}
+                            target="_blank"
+                            rel="noreferrer"
+                            style={{ display: 'inline-flex', alignItems: 'center', gap: 6, marginTop: message.text ? 6 : 0, textDecoration: 'underline' }}
+                          >
+                            <Paperclip size={13} />
+                            {message.attachmentName || 'View attachment'}
+                          </a>
+                        )
                       )}
                       <div className="messages-message-meta">
                         <time dateTime={message.sentAt}>{formatTime(message.sentAt)}</time>
@@ -327,12 +349,36 @@ export default function Messages({ isOpen, onClose }) {
             <p className="messages-error" role="alert">{error || messageError}</p>
           )}
 
+          {attachment && (
+            <div style={{
+              display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8,
+              padding: '6px 12px', fontSize: 12, borderTop: '1px solid var(--line-1, rgba(148,163,184,0.2))',
+              background: 'rgba(59, 130, 246, 0.08)',
+            }}>
+              <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                <Paperclip size={13} />
+                {attachment.name}
+              </span>
+              <button
+                type="button"
+                aria-label="Remove attachment"
+                onClick={() => {
+                  setAttachment(null);
+                  if (fileInputRef.current) fileInputRef.current.value = '';
+                }}
+                style={{ background: 'none', border: 'none', color: 'inherit', cursor: 'pointer', padding: 2, display: 'inline-flex' }}
+              >
+                <X size={14} />
+              </button>
+            </div>
+          )}
+
           <form className="messages-composer" onSubmit={sendMessage}>
             <input
               ref={fileInputRef}
               className="messages-file-input"
               type="file"
-              accept="image/png,image/jpeg,application/pdf"
+              accept="image/*,.pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt,.csv"
               onChange={(event) => setAttachment(event.target.files?.[0] || null)}
               aria-label="Choose an attachment"
             />

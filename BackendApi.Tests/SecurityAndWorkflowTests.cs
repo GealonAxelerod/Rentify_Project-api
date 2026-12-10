@@ -281,4 +281,54 @@ public class SecurityAndWorkflowTests
         var replyMsg = await db.Messages.SingleAsync();
         Assert.Equal(1, replyMsg.SupportRequestId);
     }
+
+    [Fact]
+    public async Task CustomerMessageAttachment_SavedToDb_AndReturnedToStaffAndCustomer()
+    {
+        using var db = CreateDbContext();
+        db.Users.AddRange(
+            new User { UserId = 10, Email = "cust@test.com", UserName = "Alex Cust", PasswordHash = "hash", LoginType = "User", IsActive = true },
+            new User { UserId = 20, Email = "staff@test.com", UserName = "Van Staff", PasswordHash = "hash", LoginType = "Staff", IsActive = true }
+        );
+        db.Customers.Add(new Customer { CustomerId = 10, FirstName = "Alex", LastName = "Cust", Status = true });
+        await db.SaveChangesAsync();
+
+        var bytes = new byte[] { 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A };
+        await using var stream = new MemoryStream(bytes);
+        var formFile = new FormFile(stream, 0, bytes.Length, "attachment", "2 numbers alert.png");
+        var form = new FormCollection(
+            new Dictionary<string, Microsoft.Extensions.Primitives.StringValues> { ["text"] = "" },
+            new FormFileCollection { formFile });
+
+        var custMsgController = new MessagesController(db)
+        {
+            ControllerContext = new ControllerContext
+            {
+                HttpContext = new DefaultHttpContext
+                {
+                    User = CreatePrincipal(10, "User"),
+                    Request = { Form = form }
+                }
+            }
+        };
+
+        var sendRes = Assert.IsType<CreatedResult>(await custMsgController.Send(10));
+        var saved = await db.Messages.SingleAsync();
+        Assert.Equal("2 numbers alert.png", saved.AttachmentName);
+        Assert.StartsWith("/uploads/messages/", saved.AttachmentUrl);
+
+        var staffController = new StaffController(db, null!)
+        {
+            ControllerContext = new ControllerContext
+            {
+                HttpContext = new DefaultHttpContext { User = CreatePrincipal(20, "Staff") }
+            }
+        };
+        var inboxRes = Assert.IsType<OkObjectResult>(await staffController.GetMessages());
+        var threads = Assert.IsAssignableFrom<IEnumerable<StaffThreadDto>>(
+            inboxRes.Value!.GetType().GetProperty("threads")!.GetValue(inboxRes.Value));
+        var msgDto = Assert.Single(Assert.Single(threads).Messages);
+        Assert.Equal("2 numbers alert.png", msgDto.AttachmentName);
+        Assert.Equal(saved.AttachmentUrl, msgDto.AttachmentUrl);
+    }
 }

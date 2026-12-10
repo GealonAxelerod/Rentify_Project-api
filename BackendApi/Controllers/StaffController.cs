@@ -15,11 +15,13 @@ public class StaffController : ControllerBase
 {
     private readonly AppDbContext _context;
     private readonly IAdminService _adminService;
+    private readonly IWebHostEnvironment? _env;
 
-    public StaffController(AppDbContext context, IAdminService adminService)
+    public StaffController(AppDbContext context, IAdminService adminService, IWebHostEnvironment? env = null)
     {
         _context = context;
         _adminService = adminService;
+        _env = env;
     }
 
     /// <summary>Get all staff applications.</summary>
@@ -433,6 +435,8 @@ public class StaffController : ControllerBase
                         ? staffNameMap.GetValueOrDefault(m.SenderId, "Rentify Staff")
                         : customerName,
                     Text = m.MessageText,
+                    AttachmentUrl = m.AttachmentUrl,
+                    AttachmentName = m.AttachmentName,
                     SentAt = m.CreatedAt
                 };
             }).ToList();
@@ -499,6 +503,8 @@ public class StaffController : ControllerBase
                             ? staffNameMap.GetValueOrDefault(reply.SenderId, "Rentify Staff")
                             : customerName,
                         Text = reply.MessageText,
+                        AttachmentUrl = reply.AttachmentUrl,
+                        AttachmentName = reply.AttachmentName,
                         SentAt = reply.CreatedAt
                     });
                 }
@@ -623,6 +629,116 @@ public class StaffController : ControllerBase
     }
 
     /// <summary>
+    /// Staff replies with an optional image/document attachment via multipart/form-data.
+    /// POST /api/staff/messages/{threadId}/reply-with-attachment
+    /// </summary>
+    [Authorize("AdminOrStaff")]
+    [HttpPost("messages/{threadId}/reply-with-attachment")]
+    [Consumes("multipart/form-data")]
+    public async Task<IActionResult> ReplyToMessageThreadWithAttachment(string threadId)
+    {
+        if (!int.TryParse(User.FindFirst("sub")?.Value, out var staffUserId))
+            return Unauthorized();
+
+        var text = (Request.Form["text"].ToString() ?? string.Empty).Trim();
+        var attachment = Request.Form.Files.GetFile("attachment");
+        if (string.IsNullOrWhiteSpace(text) && attachment == null)
+            return BadRequest(new { error = "Reply text or an attachment is required." });
+
+        string? attachmentUrl = null;
+        string? attachmentName = null;
+        if (attachment != null)
+        {
+            try
+            {
+                (attachmentUrl, attachmentName) = await MessageAttachmentHelper.SaveAsync(attachment, _env);
+            }
+            catch (ArgumentException ex)
+            {
+                return BadRequest(new { error = ex.Message });
+            }
+        }
+
+        var staffUser = await _context.Users.AsNoTracking()
+            .Where(u => u.UserId == staffUserId)
+            .Select(u => u.UserName)
+            .FirstOrDefaultAsync();
+        var senderName = string.IsNullOrWhiteSpace(staffUser) ? "Rentify Staff" : staffUser;
+        var now = DateTime.UtcNow;
+
+        if (threadId.StartsWith("msg-", StringComparison.OrdinalIgnoreCase) &&
+            int.TryParse(threadId[4..], out var customerId))
+        {
+            var customerExists = await _context.Users.AsNoTracking().AnyAsync(u => u.UserId == customerId);
+            if (!customerExists)
+                return NotFound(new { error = "Customer conversation not found." });
+
+            var unread = await _context.Messages
+                .Where(m => m.SupportRequestId == null && m.SenderId == customerId && m.ReadAt == null)
+                .ToListAsync();
+            foreach (var u in unread)
+                u.ReadAt = now;
+
+            var reply = new Message
+            {
+                SenderId = staffUserId,
+                RecipientId = customerId,
+                MessageText = text,
+                AttachmentUrl = attachmentUrl,
+                AttachmentName = attachmentName,
+                CreatedAt = now
+            };
+            _context.Messages.Add(reply);
+            await _context.SaveChangesAsync();
+
+            return StatusCode(StatusCodes.Status201Created, new StaffThreadMessageDto
+            {
+                Id = reply.MessageId.ToString(),
+                From = "staff",
+                SenderName = senderName,
+                Text = reply.MessageText,
+                AttachmentUrl = reply.AttachmentUrl,
+                AttachmentName = reply.AttachmentName,
+                SentAt = reply.CreatedAt
+            });
+        }
+
+        if (threadId.StartsWith("req-", StringComparison.OrdinalIgnoreCase) &&
+            int.TryParse(threadId[4..], out var requestId))
+        {
+            var sr = await _context.SupportRequests.FirstOrDefaultAsync(r => r.RequestId == requestId);
+            if (sr == null)
+                return NotFound(new { error = "Support request not found." });
+
+            var reply = new Message
+            {
+                SenderId = staffUserId,
+                RecipientId = sr.UserId ?? staffUserId,
+                SupportRequestId = sr.RequestId,
+                MessageText = text,
+                AttachmentUrl = attachmentUrl,
+                AttachmentName = attachmentName,
+                CreatedAt = now
+            };
+            _context.Messages.Add(reply);
+            await _context.SaveChangesAsync();
+
+            return StatusCode(StatusCodes.Status201Created, new StaffThreadMessageDto
+            {
+                Id = reply.MessageId.ToString(),
+                From = "staff",
+                SenderName = senderName,
+                Text = reply.MessageText,
+                AttachmentUrl = reply.AttachmentUrl,
+                AttachmentName = reply.AttachmentName,
+                SentAt = reply.CreatedAt
+            });
+        }
+
+        return BadRequest(new { error = "Invalid thread identifier." });
+    }
+
+    /// <summary>
     /// Updates the status ("open" or "resolved") of a customer message thread or support request.
     /// PATCH /api/staff/messages/{threadId}/status
     /// </summary>
@@ -696,6 +812,8 @@ public class StaffThreadMessageDto
     public string From { get; set; } = string.Empty;
     public string SenderName { get; set; } = string.Empty;
     public string Text { get; set; } = string.Empty;
+    public string? AttachmentUrl { get; set; }
+    public string? AttachmentName { get; set; }
     public DateTime SentAt { get; set; }
 }
 

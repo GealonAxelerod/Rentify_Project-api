@@ -306,6 +306,14 @@ namespace Rentify_Project_api.Migrations
 
                     SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("MessageId"));
 
+                    b.Property<string>("AttachmentName")
+                        .HasMaxLength(255)
+                        .HasColumnType("nvarchar(255)");
+
+                    b.Property<string>("AttachmentUrl")
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
+
                     b.Property<DateTime>("CreatedAt")
                         .HasColumnType("datetime2");
 
@@ -322,11 +330,16 @@ namespace Rentify_Project_api.Migrations
                     b.Property<int>("SenderId")
                         .HasColumnType("int");
 
+                    b.Property<int?>("SupportRequestId")
+                        .HasColumnType("int");
+
                     b.HasKey("MessageId");
 
                     b.HasIndex("RecipientId");
 
                     b.HasIndex("SenderId");
+
+                    b.HasIndex("SupportRequestId");
 
                     b.ToTable("Messages");
                 });
@@ -1150,9 +1163,16 @@ namespace Rentify_Project_api.Migrations
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
 
+                    b.HasOne("Rentify_Project_api.Models.SupportRequest", "SupportRequest")
+                        .WithMany()
+                        .HasForeignKey("SupportRequestId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
                     b.Navigation("Recipient");
 
                     b.Navigation("Sender");
+
+                    b.Navigation("SupportRequest");
                 });
 
             modelBuilder.Entity("Rentify_Project_api.Models.Notification", b =>

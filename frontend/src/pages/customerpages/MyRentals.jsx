@@ -1055,15 +1055,35 @@ export default function MyRentals() {
       {/* Under review / status modal */}
       {statusModalRental && (() => {
         const stepIdx = getStepIndex(statusModalRental.status);
-        const isSubmitted = statusModalRental.status === 'submitted';
+        const normalizedStatus = String(statusModalRental.status || '').toLowerCase();
+        const isSubmitted = normalizedStatus === 'submitted';
         const extensionRequest = statusModalRental.extensionRequest;
         const isRejectedExtension = extensionRequest?.status === 'rejected';
+        const statusLabel = normalizedStatus === 'completed'
+          ? 'Completed'
+          : normalizedStatus === 'active'
+          ? 'In Use — active rental'
+          : normalizedStatus === 'ready'
+          ? 'Ready for pickup'
+          : normalizedStatus === 'cancelled' || normalizedStatus === 'rejected'
+          ? 'Cancelled'
+          : isSubmitted
+          ? 'Submitted — awaiting review'
+          : 'Under review';
         const expectedNote = extensionRequest
           ? extensionRequest.status === 'approved' || isRejectedExtension
             ? extensionRequest.customerNotification?.message || (isRejectedExtension
               ? 'The original rental dates remain unchanged.'
               : 'Your extension has been approved.')
             : 'Your original rental continues while the admin reviews this extension request.'
+          : normalizedStatus === 'completed'
+          ? 'This rental has been completed. Thank you for renting with us!'
+          : normalizedStatus === 'active'
+          ? 'Your rental is currently active. It will automatically complete on its end date.'
+          : normalizedStatus === 'ready'
+          ? 'Your item is prepared and ready for pickup.'
+          : normalizedStatus === 'cancelled' || normalizedStatus === 'rejected'
+          ? 'This rental was cancelled.'
           : isSubmitted
           ? "Rental teams typically complete review within 1 business day. You'll be notified once it's approved."
           : 'Our team is verifying availability and preparing the item for pickup. Expect an update within 1 business day.';
@@ -1155,7 +1175,7 @@ export default function MyRentals() {
                     <p style={{ fontSize: 12, fontWeight: 700, color: 'var(--ink-1)', marginBottom: 3 }}>
                       {extensionRequest
                         ? extensionRequest.status === 'approved' ? 'Extension approved' : isRejectedExtension ? 'Extension rejected' : 'Extension request submitted'
-                        : isSubmitted ? 'Submitted — awaiting review' : 'Under review'}
+                        : statusLabel}
                     </p>
                     <p style={{ fontSize: 12, color: 'var(--ink-3)', lineHeight: 1.5 }}>{expectedNote}</p>
                   </div>

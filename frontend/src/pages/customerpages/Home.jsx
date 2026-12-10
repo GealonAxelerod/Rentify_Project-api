@@ -28,8 +28,11 @@ export default function Home() {
   const hour = new Date().getHours();
   const greeting = hour < 12 ? 'Good morning' : hour < 18 ? 'Good afternoon' : 'Good evening';
   const filtered = activeCat === 'all' ? items : items.filter(i => i.category === activeCat);
-  const featured = filtered.filter(i => i.featured);
-  const nearbyItems = activeCat === 'all' ? filtered.filter(item => !item.featured) : filtered;
+  const explicitFeatured = filtered.filter(i => i.featured);
+  const featured = explicitFeatured.length > 0 ? explicitFeatured : filtered.slice(0, 4);
+  const nearbyItems = activeCat === 'all' && explicitFeatured.length > 0
+    ? filtered.filter(item => !item.featured)
+    : filtered;
   const searchUrl = activeCat === 'all' ? '/search' : `/search?category=${encodeURIComponent(activeCat)}`;
 
   // Most rented: rank items by how often they appear in the customer's rental history,
@@ -133,7 +136,7 @@ export default function Home() {
           <p className="home-section-description">No items listed in this category yet.</p>
         ) : (
           <div className="rental-grid">
-            {nearbyItems.slice(0, 6).map(item => <ItemCard key={item.id} item={item} />)}
+            {nearbyItems.map(item => <ItemCard key={item.id} item={item} />)}
           </div>
         )}
       </section>

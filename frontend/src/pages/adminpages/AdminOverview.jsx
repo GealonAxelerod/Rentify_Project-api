@@ -171,7 +171,16 @@ export default function AdminOverview() {
     }
   }, [])
 
-  useEffect(() => { loadDashboard() }, [loadDashboard])
+  useEffect(() => {
+    loadDashboard()
+    const onFocus = () => loadDashboard()
+    window.addEventListener('focus', onFocus)
+    const interval = setInterval(loadDashboard, 15000)
+    return () => {
+      window.removeEventListener('focus', onFocus)
+      clearInterval(interval)
+    }
+  }, [loadDashboard])
 
   // ── Derived values ─────────────────────────────────────────
   const totalListings = listings.length

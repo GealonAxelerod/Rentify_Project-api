@@ -60,6 +60,8 @@ public class RentalsController : ControllerBase
         if (!int.TryParse(User.FindFirst("sub")?.Value, out var customerUserId))
             return Unauthorized();
 
+        await RentalStatusTransitionHelper.CompleteExpiredRentalsAsync(_context);
+
         var rentals = await _context.Rentals
             .Where(r => r.CustomerUserId == customerUserId)
             .Include(r => r.Listing).ThenInclude(l => l!.Images)

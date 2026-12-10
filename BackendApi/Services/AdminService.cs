@@ -842,9 +842,11 @@ public class AdminService : IAdminService
     /// </summary>
     public async Task<AdminOverviewStatsDto> GetOverviewStatsAsync()
     {
-        // Total earnings from completed payments
+        // Total earnings from completed payments (or payments belonging to completed rentals)
         var totalEarnings = await _context.Payments
-            .Where(p => p.Status == "completed")
+            .Where(p => p.Status == "completed"
+                || (p.Status != "refunded" && p.Status != "cancelled" && p.Status != "failed"
+                    && p.Rental != null && p.Rental.Status != null && p.Rental.Status.ToLower() == "completed"))
             .SumAsync(p => (decimal?)p.Amount) ?? 0m;
 
         // Active rentals (status = active or under_review or ready)
@@ -912,7 +914,9 @@ public class AdminService : IAdminService
     public async Task<IEnumerable<RevenueByCategoryDto>> GetRevenueByCategoryAsync()
     {
         var completedPayments = await _context.Payments
-            .Where(p => p.Status == "completed")
+            .Where(p => p.Status == "completed"
+                || (p.Status != "refunded" && p.Status != "cancelled" && p.Status != "failed"
+                    && p.Rental != null && p.Rental.Status != null && p.Rental.Status.ToLower() == "completed"))
             .Include(p => p.Rental)
                 .ThenInclude(r => r.Listing)
                     .ThenInclude(l => l.Category)
@@ -960,7 +964,9 @@ public class AdminService : IAdminService
 
         // Recent payments
         var recentPayments = await _context.Payments
-            .Where(p => p.Status == "completed")
+            .Where(p => p.Status == "completed"
+                || (p.Status != "refunded" && p.Status != "cancelled" && p.Status != "failed"
+                    && p.Rental != null && p.Rental.Status != null && p.Rental.Status.ToLower() == "completed"))
             .Include(p => p.Rental)
                 .ThenInclude(r => r.Listing)
             .Include(p => p.Rental)
@@ -1020,7 +1026,10 @@ public class AdminService : IAdminService
     {
         var startDate = DateTime.UtcNow.AddMonths(-months);
         var payments = await _context.Payments
-            .Where(p => p.Status == "completed" && (p.ReviewedAt ?? p.Rental.CreatedAt) >= startDate)
+            .Where(p => (p.Status == "completed"
+                || (p.Status != "refunded" && p.Status != "cancelled" && p.Status != "failed"
+                    && p.Rental != null && p.Rental.Status != null && p.Rental.Status.ToLower() == "completed"))
+                && (p.ReviewedAt ?? p.Rental.CreatedAt) >= startDate)
             .ToListAsync();
 
         var result = new List<MonthlyEarningsDto>();

@@ -26,6 +26,8 @@ public class ListingsController : ControllerBase
     [HttpGet]
     public async Task<IActionResult> GetAll()
     {
+        await RentalStatusTransitionHelper.CompleteExpiredRentalsAsync(_context);
+
         // Presentation projection for the storefront: owner display names,
         // uploaded image URLs and PUBLISHED review stats are computed here so
         // the frontend reads card-ready rows (no extra round-trips).

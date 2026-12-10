@@ -36,6 +36,18 @@ public static class RentalStatusTransitionHelper
 
         rental.Status = targetStatus;
 
+        if (targetStatus == "completed")
+        {
+            var pendingPayments = await context.Payments
+                .Where(p => p.RentalId == rental.RentalId && p.Status == "pending")
+                .ToListAsync();
+            foreach (var payment in pendingPayments)
+            {
+                payment.Status = "completed";
+                payment.ReviewedAt ??= now;
+            }
+        }
+
         if (isRejected)
         {
             var rejectionReason = string.IsNullOrWhiteSpace(reason)
@@ -163,5 +175,35 @@ public static class RentalStatusTransitionHelper
         });
 
         return (true, null);
+    }
+
+    /// <summary>
+    /// Automatically transitions any <c>active</c> rental whose <see cref="Rental.EndDate"/>
+    /// has been reached (<c>EndDate &lt;= today</c>) to <c>completed</c>, recording status history
+    /// and customer notification.
+    /// </summary>
+    public static async Task<int> CompleteExpiredRentalsAsync(
+        AppDbContext context,
+        DateOnly? asOfDate = null,
+        CancellationToken cancellationToken = default)
+    {
+        var today = asOfDate ?? DateOnly.FromDateTime(DateTime.Now);
+
+        var expiredRentals = await context.Rentals
+            .Where(r => r.Status != null
+                && r.Status.ToLower() == "active"
+                && r.EndDate <= today)
+            .ToListAsync(cancellationToken);
+
+        if (expiredRentals.Count == 0)
+            return 0;
+
+        foreach (var rental in expiredRentals)
+        {
+            await ApplyTransitionAsync(context, rental, "completed", changedByUserId: null);
+        }
+
+        await context.SaveChangesAsync(cancellationToken);
+        return expiredRentals.Count;
     }
 }

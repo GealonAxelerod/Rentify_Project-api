@@ -130,6 +130,52 @@ public class RentalLifecycleTests
     }
 
     [Fact]
+    public async Task StaffApprovingRental_AutomaticallyMovesToActiveWithCheckpoints()
+    {
+        using var db = CreateDbContext();
+        db.Users.AddRange(
+            new User { UserId = 1, Email = "owner@test.com", UserName = "Owner", PasswordHash = "x", LoginType = "User" },
+            new User { UserId = 2, Email = "customer@test.com", UserName = "Cust", PasswordHash = "x", LoginType = "User" },
+            new User { UserId = 3, Email = "staff@test.com", UserName = "Staff", PasswordHash = "x", LoginType = "Staff" });
+        db.Customers.Add(new Customer { CustomerId = 2, FirstName = "Cust", LastName = "User" });
+        db.Listings.Add(new Listing { ListingId = 10, OwnerUserId = 1, Title = "Camera", DailyRate = 500m, Status = "active" });
+        db.Rentals.Add(new Rental
+        {
+            RentalId = 202,
+            ListingId = 10,
+            CustomerUserId = 2,
+            Status = "under_review",
+            StartDate = new DateOnly(2026, 12, 10),
+            EndDate = new DateOnly(2026, 12, 12)
+        });
+        db.RentalStatusHistories.AddRange(
+            new RentalStatusHistory { RentalId = 202, OldStatus = null, NewStatus = "submitted", ChangedBy = 2, ChangedAt = DateTime.UtcNow.AddMinutes(-6) },
+            new RentalStatusHistory { RentalId = 202, OldStatus = "submitted", NewStatus = "under_review", ChangedBy = 2, ChangedAt = DateTime.UtcNow.AddMinutes(-5) });
+        await db.SaveChangesAsync();
+
+        var adminService = new AdminService(db, new PasswordHasher<User>(), new NoOpEmailService(), NullLogger<AdminService>.Instance);
+        var controller = new StaffController(db, adminService);
+        controller.ControllerContext = new ControllerContext
+        {
+            HttpContext = new DefaultHttpContext { User = CreatePrincipal(3, "Staff") }
+        };
+
+        var result = await controller.UpdateBookingStatus(202, new UpdateStatusRequest { Status = "approved" });
+        Assert.IsType<OkObjectResult>(result);
+
+        var rental = await db.Rentals.FindAsync(202);
+        Assert.Equal("active", rental!.Status);
+
+        var history = await db.RentalStatusHistories
+            .Where(h => h.RentalId == 202)
+            .OrderBy(h => h.ChangedAt)
+            .Select(h => h.NewStatus)
+            .ToListAsync();
+
+        Assert.Equal(new[] { "submitted", "under_review", "ready", "active" }, history);
+    }
+
+    [Fact]
     public async Task StaffRejectingRental_MovesToCancelledWithReasonAndRejectedHistory()
     {
         using var db = CreateDbContext();

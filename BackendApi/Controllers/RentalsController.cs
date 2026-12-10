@@ -167,28 +167,37 @@ public class RentalsController : ControllerBase
             var random = Guid.NewGuid();
             var trackingNumber = $"RT-{DateTime.UtcNow:yyyyMMdd}-{random.ToString("N")[..8].ToUpperInvariant()}";
 
+            var now = DateTime.UtcNow;
             var rental = new Rental
             {
                 ListingId = item.ItemId,
                 CustomerUserId = customerUserId,
                 StartDate = item.StartDate,
                 EndDate = item.EndDate,
-                CreatedAt = DateTime.UtcNow,
-                Status = "submitted",
+                CreatedAt = now,
+                Status = "under_review",
                 TrackingNumber = trackingNumber
             };
             _context.Rentals.Add(rental);
             await _context.SaveChangesAsync(); // insert first so the generated RentalId is available
 
-            // Record the initial "submitted" status so the history log always
-            // has at least its first entry.
+            // Record the initial "submitted" checkpoint and the automatic transition
+            // to "under_review" so Process History reflects both stages.
             _context.RentalStatusHistories.Add(new RentalStatusHistory
             {
                 RentalId = rental.RentalId,
                 OldStatus = null,
                 NewStatus = "submitted",
                 ChangedBy = changedBy,
-                ChangedAt = DateTime.UtcNow
+                ChangedAt = now
+            });
+            _context.RentalStatusHistories.Add(new RentalStatusHistory
+            {
+                RentalId = rental.RentalId,
+                OldStatus = "submitted",
+                NewStatus = "under_review",
+                ChangedBy = changedBy,
+                ChangedAt = now.AddMilliseconds(1)
             });
 
             // A pending payment so the refund-request flow (and the listing's

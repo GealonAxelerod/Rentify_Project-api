@@ -13,7 +13,7 @@ public static class RentalStatusTransitionHelper
 {
     public static readonly HashSet<string> AllowedInputStatuses = new(StringComparer.OrdinalIgnoreCase)
     {
-        "submitted", "under_review", "ready", "active", "completed", "cancelled", "rejected"
+        "submitted", "under_review", "approved", "ready", "active", "completed", "cancelled", "rejected"
     };
 
     public static async Task<(bool Ok, string? Error)> ApplyTransitionAsync(
@@ -32,7 +32,8 @@ public static class RentalStatusTransitionHelper
         var oldStatus = string.IsNullOrWhiteSpace(rental.Status) ? "submitted" : rental.Status;
         var now = DateTime.UtcNow;
         var isRejected = normalized == "rejected";
-        var targetStatus = isRejected ? "cancelled" : normalized;
+        var isApprovedOrReady = normalized == "approved" || normalized == "ready";
+        var targetStatus = isRejected ? "cancelled" : (isApprovedOrReady ? "active" : normalized);
 
         rental.Status = targetStatus;
 

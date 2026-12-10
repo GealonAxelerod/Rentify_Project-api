@@ -15,7 +15,7 @@ import './MyRentals.css';
 const tabs = [
   { id: 'submitted', label: 'Submitted', icon: AlertCircle },
   { id: 'under_review', label: 'Under Review', icon: Eye },
-  { id: 'ready', label: 'Ready', icon: CheckCircle },
+  { id: 'ready', label: 'Approved', icon: CheckCircle },
   { id: 'active', label: 'Active', icon: Clock },
   { id: 'completed', label: 'Completed', icon: Check },
   { id: 'cancelled', label: 'Cancelled', icon: XCircle },
@@ -44,7 +44,7 @@ const formatHistoryStepLabel = status => {
   const key = String(status || '').toLowerCase();
   if (key === 'submitted') return 'Submitted (Setup completed)';
   if (key === 'under_review') return 'Under Review';
-  if (key === 'ready') return 'Ready';
+  if (key === 'ready' || key === 'approved') return 'Approved';
   if (key === 'active') return 'Active';
   if (key === 'completed') return 'Completed';
   if (key === 'rejected') return 'Rejected by Staff';
@@ -571,11 +571,11 @@ export default function MyRentals() {
                 <div style={{ fontSize: 56, marginBottom: 12 }}>
                   {activeTab === 'cancelled' ? '🚫' : activeTab === 'completed' ? '✅' : activeTab === 'submitted' ? '📝' : activeTab === 'under_review' ? '🔍' : activeTab === 'ready' ? '⏳' : '📦'}
                 </div>
-                <p style={{ color: 'var(--ink-1)', fontWeight: 700, fontSize: 16, marginBottom: 6 }}>No {activeTab} rentals</p>
+                <p style={{ color: 'var(--ink-1)', fontWeight: 700, fontSize: 16, marginBottom: 6 }}>No {activeTab === 'ready' ? 'approved' : activeTab} rentals</p>
                 <p style={{ color: 'var(--ink-4)', fontSize: 13, lineHeight: 1.6, maxWidth: 260, margin: '0 auto 20px' }}>
                   {activeTab === 'submitted' ? 'Your rental requests awaiting initial review will appear here'
                   : activeTab === 'under_review' ? 'Rentals being verified by our team will appear here'
-                  : activeTab === 'ready' ? 'Items prepared for pickup will appear here'
+                  : activeTab === 'ready' ? 'Approved rentals will appear here'
                   : activeTab === 'active' || activeTab === 'upcoming' ? 'Browse items to make your first rental'
                   : 'Your completed rentals will appear here'}
                 </p>

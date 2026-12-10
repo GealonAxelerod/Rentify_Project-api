@@ -14,6 +14,7 @@ GO
 ```
 
 Verify backup integrity without restoring:
+
 ```sql
 RESTORE VERIFYONLY FROM DISK = N'C:\Backups\Rentify_DB_Full.bak';
 GO
@@ -37,6 +38,7 @@ GO
 ```
 
 ## 3. Post-Restore Verification Checklist
+
 1. Confirm row counts across core tables (`Users`, `Listings`, `Rentals`, `Payments`, `ActivityLogs`).
 2. Start `BackendApi` and verify `GET /health` returns `200 Healthy`.
 3. Log in with a test account and verify `GET /api/rentals/my` and `GET /api/Admin/audit-logs` return expected records.

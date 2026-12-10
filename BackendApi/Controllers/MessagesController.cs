@@ -7,23 +7,19 @@ using Rentify_Project_api.Models;
 namespace Rentify_Project_api.Controllers;
 
 /// <summary>
-/// Owner ↔ customer messaging backed by the <see cref="Message"/> table.
+/// Staff ↔ customer messaging backed by the <see cref="Message"/> table.
 ///
-/// The "Owner" is the single Admin account (RegisterAdmin enforces one), and
-/// conversations are *derived* from message pairs rather than stored in their own
-/// table. A conversation is therefore keyed by the customer's user id: the owner's
-/// thread with customer N is the (Owner, N) pair.
-///
-/// Attachments: the frontend may post an "attachment" file, but the schema has no
-/// attachment column yet. The endpoint accepts the field and stores the text only;
-/// attachment persistence is a follow-up (see Message model).
+/// Customers message the Rentify Staff team from their floating Messages window.
+/// Any active Staff (or Admin) account can read and reply to customer threads;
+/// messages are persisted in the database so staff can see messages left while
+/// offline and customers see staff replies in their message window.
 /// </summary>
 [ApiController]
 [Authorize("UserOrAdmin")]
 [Route("api/[controller]")]
 public class MessagesController : ControllerBase
 {
-    private const string OwnerName = "Rentify Owner";
+    private const string StaffTeamName = "Rentify Staff";
 
     private readonly AppDbContext _context;
     public MessagesController(AppDbContext context) => _context = context;
@@ -37,74 +33,97 @@ public class MessagesController : ControllerBase
         return id;
     }
 
-    /// <summary>The canonical Owner account id, or 0 when no admin has registered yet.</summary>
-    private async Task<int> OwnerUserIdAsync() =>
+    private bool IsStaffOrAdmin() => User.IsInRole("Staff") || User.IsInRole("Admin");
+
+    /// <summary>All active Staff and Admin user IDs that represent the Rentify Staff team.</summary>
+    private async Task<List<int>> StaffUserIdsAsync() =>
         await _context.Users.AsNoTracking()
-            .Where(u => u.LoginType == "Admin")
+            .Where(u => (u.LoginType == "Staff" || u.LoginType == "Admin") && u.IsActive)
+            .Select(u => u.UserId)
+            .ToListAsync();
+
+    /// <summary>Canonical recipient ID when a customer initiates a message to Staff (prefers active Staff, falls back to active Admin).</summary>
+    private async Task<int> PrimaryStaffUserIdAsync()
+    {
+        var staffId = await _context.Users.AsNoTracking()
+            .Where(u => u.LoginType == "Staff" && u.IsActive)
+            .OrderBy(u => u.UserId)
             .Select(u => u.UserId)
             .FirstOrDefaultAsync();
+        if (staffId != 0) return staffId;
 
-    private bool IsOwner() => User.IsInRole("Admin");
+        return await _context.Users.AsNoTracking()
+            .Where(u => u.LoginType == "Admin" && u.IsActive)
+            .OrderBy(u => u.UserId)
+            .Select(u => u.UserId)
+            .FirstOrDefaultAsync();
+    }
+
+    private async Task<bool> HasActiveStaffAsync() =>
+        await _context.Users.AsNoTracking()
+            .AnyAsync(u => u.LoginType == "Staff" && u.IsActive);
 
     // ── GET /api/messages — inbox ─────────────────────────────────────────
     [HttpGet]
     public async Task<IActionResult> List()
     {
         var me = CurrentUserId();
-        var owner = await OwnerUserIdAsync();
+        var staffIds = await StaffUserIdsAsync();
 
-        // No owner configured yet: an empty inbox is the correct, honest state.
-        if (owner == 0)
+        // No staff or admin configured yet: an empty inbox is the honest state.
+        if (staffIds.Count == 0)
             return Ok(new { conversations = new object[0] });
 
-        if (IsOwner())
+        if (IsStaffOrAdmin())
         {
-            // Owner sees one conversation per customer that exists.
+            // Staff/Admin sees one conversation per customer that exists.
             var customers = await _context.Customers.AsNoTracking()
                 .OrderBy(c => c.FirstName)
                 .ToListAsync();
 
-            // All owner↔customer traffic in one round trip, grouped in memory.
             var traffic = await _context.Messages.AsNoTracking()
-                .Where(m => m.SenderId == owner || m.RecipientId == owner)
+                .Where(m => m.SupportRequestId == null &&
+                            (staffIds.Contains(m.SenderId) || staffIds.Contains(m.RecipientId)))
                 .ToListAsync();
 
             var conversations = new List<object>();
             foreach (var c in customers)
             {
                 var pair = traffic
-                    .Where(m => (m.SenderId == owner && m.RecipientId == c.CustomerId) ||
-                                (m.RecipientId == owner && m.SenderId == c.CustomerId))
+                    .Where(m => (staffIds.Contains(m.SenderId) && m.RecipientId == c.CustomerId) ||
+                                (staffIds.Contains(m.RecipientId) && m.SenderId == c.CustomerId))
                     .ToList();
                 var last = pair.OrderByDescending(m => m.CreatedAt).FirstOrDefault();
-                var unread = pair.Count(m => m.SenderId == c.CustomerId && m.RecipientId == owner && m.ReadAt == null);
+                var unread = pair.Count(m => m.SenderId == c.CustomerId && staffIds.Contains(m.RecipientId) && m.ReadAt == null);
                 conversations.Add(new
                 {
                     id = c.CustomerId,
                     otherParticipantName = $"{c.FirstName} {c.LastName}".Trim(),
                     lastMessage = last?.MessageText,
                     unreadCount = unread,
-                    ownerOnline = c.Status, // other participant (the customer) is live
+                    ownerOnline = c.Status,
                     lastMessageAt = last?.CreatedAt
                 });
             }
             return Ok(new { conversations });
         }
 
-        // Customer: exactly one conversation, with the owner.
+        // Customer: exactly one conversation, with Rentify Staff.
         var customerPair = await _context.Messages.AsNoTracking()
-            .Where(m => (m.SenderId == owner && m.RecipientId == me) ||
-                        (m.SenderId == me && m.RecipientId == owner))
+            .Where(m => m.SupportRequestId == null &&
+                        ((staffIds.Contains(m.SenderId) && m.RecipientId == me) ||
+                         (m.SenderId == me && staffIds.Contains(m.RecipientId))))
             .ToListAsync();
         var customerLast = customerPair.OrderByDescending(m => m.CreatedAt).FirstOrDefault();
-        var customerUnread = customerPair.Count(m => m.SenderId == owner && m.RecipientId == me && m.ReadAt == null);
+        var customerUnread = customerPair.Count(m => staffIds.Contains(m.SenderId) && m.RecipientId == me && m.ReadAt == null);
+        var staffOnline = await HasActiveStaffAsync();
         var conversation = new
         {
             id = me,
-            otherParticipantName = OwnerName,
+            otherParticipantName = StaffTeamName,
             lastMessage = customerLast?.MessageText,
             unreadCount = customerUnread,
-            ownerOnline = false, // owner's live status is not tracked
+            ownerOnline = staffOnline,
             lastMessageAt = customerLast?.CreatedAt
         };
         return Ok(new { conversations = new[] { (object)conversation } });
@@ -112,11 +131,9 @@ public class MessagesController : ControllerBase
 
     // ── POST /api/messages/conversations — start a customer's thread ─────
     [HttpPost("conversations")]
-    [Authorize] // only customers reach here (frontend guards !isOwner)
+    [Authorize]
     public IActionResult CreateConversation()
     {
-        // Conversations are derived, not stored — there is nothing to insert.
-        // Return the customer's own id so the client can address the thread.
         return Ok(new { id = CurrentUserId() });
     }
 
@@ -125,72 +142,76 @@ public class MessagesController : ControllerBase
     public async Task<IActionResult> GetThread(int conversationId)
     {
         var me = CurrentUserId();
-        var owner = await OwnerUserIdAsync();
-        if (owner == 0)
-            return NotFound(new { error = "The Owner account must be configured before messaging is available." });
+        var staffIds = await StaffUserIdsAsync();
+        if (staffIds.Count == 0)
+            return NotFound(new { error = "A Staff account must be configured before messaging is available." });
 
-        int a, b; // a = owner id, b = customer id (the stable conversation key)
-        if (IsOwner())
+        int customerId;
+        if (IsStaffOrAdmin())
         {
             var cust = await _context.Customers.AsNoTracking().FirstOrDefaultAsync(c => c.CustomerId == conversationId);
             if (cust == null) return NotFound(new { error = "Conversation not found." });
-            (a, b) = (owner, conversationId);
+            customerId = conversationId;
         }
         else
         {
             if (conversationId != me) return Unauthorized(new { error = "Not your conversation." });
-            (a, b) = (owner, me);
+            customerId = me;
         }
 
-        var pair = await _context.Messages.AsNoTracking()
-            .Where(m => (m.SenderId == a && m.RecipientId == b) ||
-                        (m.SenderId == b && m.RecipientId == a))
+        var pair = await _context.Messages
+            .Where(m => m.SupportRequestId == null &&
+                        ((staffIds.Contains(m.SenderId) && m.RecipientId == customerId) ||
+                         (m.SenderId == customerId && staffIds.Contains(m.RecipientId))))
             .OrderBy(m => m.CreatedAt)
             .ToListAsync();
 
         // Opening the thread clears the caller's unread badge.
-        // Set-based update: the pair above is AsNoTracking, so we must not rely on
-        // the tracked entities — write ReadAt directly to the matching rows.
         var now = DateTime.UtcNow;
-        var other = IsOwner() ? b : a;
-        var marked = await _context.Messages
-            .Where(m => (m.SenderId == other && m.RecipientId == me)
-                    && (m.ReadAt == null))
-            .ExecuteUpdateAsync(s => s.SetProperty(m => m.ReadAt, now));
-        if (marked > 0)
+        var unreadToMark = IsStaffOrAdmin()
+            ? pair.Where(m => m.SenderId == customerId && staffIds.Contains(m.RecipientId) && m.ReadAt == null).ToList()
+            : pair.Where(m => staffIds.Contains(m.SenderId) && m.RecipientId == me && m.ReadAt == null).ToList();
+
+        if (unreadToMark.Count > 0)
         {
-            // The in-memory copy is untracked, so refresh its read state for the caller.
-            pair.Where(m => m.RecipientId == me && m.ReadAt == null)
-                .ToList()
-                .ForEach(m => m.ReadAt = now);
+            foreach (var msg in unreadToMark)
+                msg.ReadAt = now;
+            await _context.SaveChangesAsync();
         }
 
         var last = pair.OrderByDescending(m => m.CreatedAt).FirstOrDefault();
-        var otherName = IsOwner()
+        var otherName = IsStaffOrAdmin()
             ? await _context.Customers.AsNoTracking()
-                .Where(c => c.CustomerId == b)
+                .Where(c => c.CustomerId == customerId)
                 .Select(c => c.FirstName + " " + c.LastName)
                 .FirstOrDefaultAsync()
-            : OwnerName;
+            : StaffTeamName;
 
-        var messages = pair.Select(m => new
+        var staffOnline = IsStaffOrAdmin()
+            ? await _context.Customers.AsNoTracking().Where(c => c.CustomerId == customerId).Select(c => c.Status).FirstOrDefaultAsync()
+            : await HasActiveStaffAsync();
+
+        var isStaffCaller = IsStaffOrAdmin();
+        var messages = pair.Select(m =>
         {
-            id = m.MessageId,
-            text = m.MessageText,
-            attachmentUrl = (string?)null, // no attachment column yet
-            attachmentName = (string?)null,
-            sentAt = m.CreatedAt,
-            isMine = m.SenderId == me,
-            isRead = m.SenderId == me ? m.ReadAt != null : true
+            var isMine = isStaffCaller ? staffIds.Contains(m.SenderId) : m.SenderId == me;
+            return new
+            {
+                id = m.MessageId,
+                text = m.MessageText,
+                attachmentUrl = (string?)null,
+                attachmentName = (string?)null,
+                sentAt = m.CreatedAt,
+                isMine,
+                isRead = isMine ? m.ReadAt != null : true
+            };
         }).ToList();
 
         var conversation = new
         {
             id = conversationId,
-            otherParticipantName = otherName?.Trim() ?? OwnerName,
-            ownerOnline = IsOwner()
-                ? await _context.Customers.AsNoTracking().Where(c => c.CustomerId == b).Select(c => c.Status).FirstOrDefaultAsync()
-                : false,
+            otherParticipantName = otherName?.Trim() ?? StaffTeamName,
+            ownerOnline = staffOnline,
             lastMessage = last?.MessageText,
             unreadCount = 0,
             lastMessageAt = last?.CreatedAt
@@ -205,28 +226,30 @@ public class MessagesController : ControllerBase
     public async Task<IActionResult> Send(int conversationId)
     {
         var me = CurrentUserId();
-        var owner = await OwnerUserIdAsync();
-        if (owner == 0)
-            return NotFound(new { error = "The Owner account must be configured before messaging is available." });
+        var primaryStaff = await PrimaryStaffUserIdAsync();
+        if (primaryStaff == 0)
+            return NotFound(new { error = "A Staff account must be configured before messaging is available." });
 
         int sender, receiver;
-        if (IsOwner())
+        if (IsStaffOrAdmin())
         {
-            if (conversationId == owner)
-                return BadRequest(new { error = "Cannot send a message to yourself." });
+            var staffIds = await StaffUserIdsAsync();
+            if (staffIds.Contains(conversationId))
+                return BadRequest(new { error = "Cannot send a message to a staff account here." });
             var cust = await _context.Customers.AsNoTracking().FirstOrDefaultAsync(c => c.CustomerId == conversationId);
             if (cust == null) return NotFound(new { error = "Conversation not found." });
-            (sender, receiver) = (owner, conversationId);
+            (sender, receiver) = (me, conversationId);
         }
         else
         {
             if (conversationId != me)
                 return Unauthorized(new { error = "Not your conversation." });
-            (sender, receiver) = (me, owner);
+            (sender, receiver) = (me, primaryStaff);
         }
 
-        var text = Request.Form["text"].ToString() ?? string.Empty;
-        // An "attachment" file may be present; it is not persisted yet (no column).
+        var text = (Request.Form["text"].ToString() ?? string.Empty).Trim();
+        if (string.IsNullOrWhiteSpace(text))
+            return BadRequest(new { error = "Message text is required." });
 
         var message = new Message
         {

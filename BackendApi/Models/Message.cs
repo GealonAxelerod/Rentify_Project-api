@@ -9,8 +9,10 @@ public class Message
     /// <summary>When the message was sent. Used to order the thread and drive the UI timestamp.</summary>
     public DateTime CreatedAt { get; set; }
     public DateTime? ReadAt { get; set; }
+    public int? SupportRequestId { get; set; }
 
     // Navigation properties
     public User Sender { get; set; } = null!;
     public User Recipient { get; set; } = null!;
+    public SupportRequest? SupportRequest { get; set; }
 }

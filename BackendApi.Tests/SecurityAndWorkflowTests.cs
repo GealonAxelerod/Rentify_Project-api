@@ -173,4 +173,112 @@ public class SecurityAndWorkflowTests
         var ok = Assert.IsType<OkObjectResult>(okRes);
         Assert.NotNull(ok.Value);
     }
+
+    [Fact]
+    public async Task CustomerMessagesStaff_PersistedInDb_AndVisibleInStaffInboxAndCustomerThread()
+    {
+        using var db = CreateDbContext();
+        db.Users.AddRange(
+            new User { UserId = 10, Email = "cust@test.com", UserName = "Alex Cust", PasswordHash = "hash", LoginType = "User", IsActive = true },
+            new User { UserId = 20, Email = "staff@test.com", UserName = "Van Staff", PasswordHash = "hash", LoginType = "Staff", IsActive = true }
+        );
+        db.Customers.Add(new Customer { CustomerId = 10, FirstName = "Alex", LastName = "Cust", Status = true });
+        await db.SaveChangesAsync();
+
+        var form = new FormCollection(new Dictionary<string, Microsoft.Extensions.Primitives.StringValues>
+        {
+            ["text"] = "My camera lens is scratched"
+        });
+        var custMsgController = new MessagesController(db)
+        {
+            ControllerContext = new ControllerContext
+            {
+                HttpContext = new DefaultHttpContext
+                {
+                    User = CreatePrincipal(10, "User"),
+                    Request = { Form = form }
+                }
+            }
+        };
+
+        var sendRes = await custMsgController.Send(10);
+        Assert.IsType<CreatedResult>(sendRes);
+
+        var savedMsg = await db.Messages.SingleAsync();
+        Assert.Equal(10, savedMsg.SenderId);
+        Assert.Equal(20, savedMsg.RecipientId);
+        Assert.Equal("My camera lens is scratched", savedMsg.MessageText);
+
+        var staffController = new StaffController(db, null!)
+        {
+            ControllerContext = new ControllerContext
+            {
+                HttpContext = new DefaultHttpContext { User = CreatePrincipal(20, "Staff") }
+            }
+        };
+
+        var inboxRes = Assert.IsType<OkObjectResult>(await staffController.GetMessages());
+        var threadsProp = inboxRes.Value!.GetType().GetProperty("threads");
+        var threads = Assert.IsAssignableFrom<IEnumerable<StaffThreadDto>>(threadsProp!.GetValue(inboxRes.Value));
+        var thread = Assert.Single(threads);
+        Assert.Equal("msg-10", thread.Id);
+        Assert.Equal("open", thread.Status);
+        Assert.Single(thread.Messages);
+
+        var replyRes = await staffController.ReplyToMessageThread("msg-10", new StaffMessageReplyRequest { Text = "We will replace it right away." });
+        Assert.IsType<ObjectResult>(replyRes);
+
+        var threadRes = Assert.IsType<OkObjectResult>(await custMsgController.GetThread(10));
+        var messagesProp = threadRes.Value!.GetType().GetProperty("messages");
+        var messages = Assert.IsAssignableFrom<System.Collections.IEnumerable>(messagesProp!.GetValue(threadRes.Value));
+        Assert.Equal(2, messages.Cast<object>().Count());
+    }
+
+    [Fact]
+    public async Task SupportRequest_VisibleInStaffInbox_AndCanBeRepliedAndResolved()
+    {
+        using var db = CreateDbContext();
+        db.Users.AddRange(
+            new User { UserId = 10, Email = "cust@test.com", UserName = "Alex Cust", PasswordHash = "hash", LoginType = "User", IsActive = true },
+            new User { UserId = 20, Email = "staff@test.com", UserName = "Van Staff", PasswordHash = "hash", LoginType = "Staff", IsActive = true }
+        );
+        db.Customers.Add(new Customer { CustomerId = 10, FirstName = "Alex", LastName = "Cust", Status = true });
+        db.SupportRequests.Add(new SupportRequest
+        {
+            RequestId = 1,
+            UserId = 10,
+            Category = "item",
+            Subject = "Missing strap",
+            Message = "The camera bag had no strap",
+            Status = "open",
+            CreatedAt = DateTime.UtcNow
+        });
+        await db.SaveChangesAsync();
+
+        var staffController = new StaffController(db, null!)
+        {
+            ControllerContext = new ControllerContext
+            {
+                HttpContext = new DefaultHttpContext { User = CreatePrincipal(20, "Staff") }
+            }
+        };
+
+        var inboxRes = Assert.IsType<OkObjectResult>(await staffController.GetMessages());
+        var threads = Assert.IsAssignableFrom<IEnumerable<StaffThreadDto>>(
+            inboxRes.Value!.GetType().GetProperty("threads")!.GetValue(inboxRes.Value));
+        var thread = Assert.Single(threads);
+        Assert.Equal("req-1", thread.Id);
+        Assert.Equal("open", thread.Status);
+
+        var replyRes = Assert.IsType<ObjectResult>(
+            await staffController.ReplyToMessageThread("req-1", new StaffMessageReplyRequest { Text = "Sending a replacement strap." }));
+        Assert.Equal(StatusCodes.Status201Created, replyRes.StatusCode);
+
+        var statusRes = Assert.IsType<OkObjectResult>(
+            await staffController.UpdateMessageThreadStatus("req-1", new StaffThreadStatusRequest { Status = "resolved" }));
+        var updatedReq = await db.SupportRequests.SingleAsync();
+        Assert.Equal("resolved", updatedReq.Status);
+        var replyMsg = await db.Messages.SingleAsync();
+        Assert.Equal(1, replyMsg.SupportRequestId);
+    }
 }

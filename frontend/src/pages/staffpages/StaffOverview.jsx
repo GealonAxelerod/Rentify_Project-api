@@ -13,7 +13,7 @@ import {
   SendHorizonal,
 } from 'lucide-react'
 import { useApp } from '../../contexts/AppContext'
-import { apiFetch } from '../../lib/api'
+import { apiFetch, isDemoMode } from '../../lib/api'
 import { getStaffComplaintThreads } from '../../lib/staffMessages'
 import '../adminpages/AdminOverview.css'
 import './StaffOverview.css'
@@ -40,8 +40,18 @@ export default function StaffOverview() {
   const [threads, setThreads] = useState([])
   const [bookings, setBookings] = useState([])
 
-  const loadThreads = useCallback(() => {
-    try { setThreads(getStaffComplaintThreads()) } catch { setThreads([]) }
+  const loadThreads = useCallback(async () => {
+    try {
+      if (isDemoMode) {
+        setThreads(getStaffComplaintThreads())
+        return
+      }
+      const res = await apiFetch('/api/staff/messages')
+      if (res.ok) {
+        const data = await res.json()
+        setThreads(Array.isArray(data.threads) ? data.threads : [])
+      }
+    } catch { setThreads([]) }
   }, [])
 
   const loadBookings = useCallback(async () => {

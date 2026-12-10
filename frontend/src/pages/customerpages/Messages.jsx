@@ -6,7 +6,7 @@ import { useApp } from '../../contexts/AppContext';
 import useDraggablePanel from '../../hooks/useDraggablePanel';
 import './Messages.css';
 
-const OWNER_NAME = 'Rentify Owner';
+const STAFF_NAME = 'Rentify Staff';
 const REFRESH_INTERVAL = 5000;
 
 function formatTime(value) {
@@ -28,7 +28,7 @@ async function readResponse(response, fallback) {
 
 export default function Messages({ isOpen, onClose }) {
   const { user, refreshUnreadMessageCount, messageError } = useApp();
-  const isOwner = user?.role === 'Owner';
+  const isStaffOrAdmin = user?.role === 'Owner' || user?.role === 'Admin' || user?.role === 'Staff';
   const {
     panelRef,
     positionStyle,
@@ -76,7 +76,7 @@ export default function Messages({ isOpen, onClose }) {
 
   const loadInbox = useCallback(async (showLoading = false) => {
     if (isDemoMode) {
-      setError('Real Owner messages require the connected messaging service. Set VITE_DEMO_MODE=false and sign in to your account.');
+      setError('Real Staff messages require the connected messaging service. Set VITE_DEMO_MODE=false and sign in to your account.');
       setIsLoading(false);
       return;
     }
@@ -91,15 +91,15 @@ export default function Messages({ isOpen, onClose }) {
         throw new Error('Your inbox response is invalid.');
       }
 
-      if (!isOwner && data.conversations.length === 0) {
+      if (!isStaffOrAdmin && data.conversations.length === 0) {
         response = await apiFetch('/api/messages/conversations', { method: 'POST' });
-        await readResponse(response, 'Unable to start your Owner conversation.');
+        await readResponse(response, 'Unable to start your Staff conversation.');
         response = await apiFetch('/api/messages');
         data = await readResponse(response, 'Unable to load your conversation.');
       }
 
-      if (!Array.isArray(data.conversations) || (!isOwner && data.conversations.length > 1)) {
-        throw new Error('Your inbox response did not contain exactly one Owner conversation.');
+      if (!Array.isArray(data.conversations) || (!isStaffOrAdmin && data.conversations.length > 1)) {
+        throw new Error('Your inbox response did not contain exactly one Staff conversation.');
       }
 
       const nextConversation = data.conversations.find(
@@ -115,12 +115,12 @@ export default function Messages({ isOpen, onClose }) {
       setError('');
     } catch (loadError) {
       setError(loadError.message || 'Unable to load your conversation.');
-      console.error('Unable to load Owner-Customer messages:', loadError);
+      console.error('Unable to load Staff-Customer messages:', loadError);
     } finally {
       inboxLoadingRef.current = false;
       if (showLoading) setIsLoading(false);
     }
-  }, [isOwner, loadThread]);
+  }, [isStaffOrAdmin, loadThread]);
 
   useEffect(() => {
     if (!isOpen) return undefined;
@@ -150,7 +150,7 @@ export default function Messages({ isOpen, onClose }) {
       await loadThread(item.id);
     } catch (loadError) {
       setError(loadError.message || 'Unable to load your conversation.');
-      console.error('Unable to load Owner-Customer messages:', loadError);
+      console.error('Unable to load Staff-Customer messages:', loadError);
     } finally {
       setIsLoading(false);
     }
@@ -179,16 +179,16 @@ export default function Messages({ isOpen, onClose }) {
       await loadInbox(false);
     } catch (sendError) {
       setError(sendError.message || 'Unable to send your message.');
-      console.error('Unable to send Owner-Customer message:', sendError);
+      console.error('Unable to send Staff-Customer message:', sendError);
     } finally {
       setIsSending(false);
     }
   };
 
-  const ownerOnline = activeConversation?.ownerOnline === true;
+  const staffOnline = activeConversation?.ownerOnline === true;
   const conversationTitle = activeConversation
-    ? (isOwner ? activeConversation.otherParticipantName : OWNER_NAME)
-    : (isOwner ? 'Select a conversation' : OWNER_NAME);
+    ? (isStaffOrAdmin ? activeConversation.otherParticipantName : STAFF_NAME)
+    : (isStaffOrAdmin ? 'Select a conversation' : STAFF_NAME);
 
   return isOpen ? (
     <section
@@ -213,7 +213,7 @@ export default function Messages({ isOpen, onClose }) {
         </button>
       </header>
       <div className="messages-workspace">
-        {isOwner && <aside className="messages-inbox" aria-label="Conversations">
+        {isStaffOrAdmin && <aside className="messages-inbox" aria-label="Conversations">
           {conversations.map((item) => {
             const unreadCount = Number.isInteger(item.unreadCount) ? item.unreadCount : 0;
             const itemOnline = item.ownerOnline === true;
@@ -232,7 +232,7 @@ export default function Messages({ isOpen, onClose }) {
                 <span className="messages-conversation-details">
                   <span className="messages-conversation-topline">
                     <span className="messages-conversation-name">
-                      {isOwner ? item.otherParticipantName : OWNER_NAME}
+                      {isStaffOrAdmin ? item.otherParticipantName : STAFF_NAME}
                     </span>
                     <span className="messages-timestamp">{formatTime(item.lastMessageAt)}</span>
                   </span>
@@ -248,7 +248,7 @@ export default function Messages({ isOpen, onClose }) {
               </button>
             );
           })}
-          {isOwner && conversations.length === 0 && !isLoading && !error && (
+          {isStaffOrAdmin && conversations.length === 0 && !isLoading && !error && (
             <p className="messages-empty-inbox">Customer conversations will appear here.</p>
           )}
         </aside>}
@@ -257,12 +257,12 @@ export default function Messages({ isOpen, onClose }) {
           <header className="messages-chat-header">
             <span className="messages-owner-avatar" aria-hidden="true">
               <CircleUserRound />
-              <span className={`messages-presence-dot${ownerOnline ? ' is-online' : ''}`} />
+              <span className={`messages-presence-dot${staffOnline ? ' is-online' : ''}`} />
             </span>
             <div>
               <h2 className="messages-chat-title">{conversationTitle}</h2>
-              <p className={`messages-chat-status${ownerOnline ? ' is-online' : ''}`}>
-                {activeConversation ? (ownerOnline ? 'Online' : 'Offline') : 'No active conversation'}
+              <p className={`messages-chat-status${staffOnline ? ' is-online' : ''}`}>
+                {activeConversation ? (staffOnline ? 'Online' : 'Offline') : 'No active conversation'}
               </p>
             </div>
           </header>
@@ -276,21 +276,21 @@ export default function Messages({ isOpen, onClose }) {
                 <strong>
                   {activeConversation
                     ? 'No messages yet'
-                    : isOwner
+                    : isStaffOrAdmin
                       ? 'No customer conversations yet'
-                      : 'Your Owner conversation is not available'}
+                      : 'Your Staff conversation is not available'}
                 </strong>
                 <span>
                   {activeConversation
-                    ? 'Send a message to start the conversation.'
-                    : isOwner
+                    ? 'Send a message to our staff team for support, complaints, or listing inquiries.'
+                    : isStaffOrAdmin
                       ? 'New customer messages will appear in this inbox.'
-                      : 'The canonical Owner account must be configured before messaging is available.'}
+                      : 'A Staff account must be configured before messaging is available.'}
                 </span>
               </div>
             ) : (
               messages.map((message) => {
-                const isCustomerMessage = isOwner ? !message.isMine : message.isMine;
+                const isCustomerMessage = isStaffOrAdmin ? !message.isMine : message.isMine;
                 return (
                   <div
                     key={message.id}

@@ -596,7 +596,7 @@ async function mockApiFetch(url, options = {}) {
     return jsonResponse({
       conversations: [{
         id: 1,
-        otherParticipantName: 'Rentify Owner',
+        otherParticipantName: 'Rentify Staff',
         lastMessage: 'Thanks! The item is available.',
         unreadCount: 0,
         ownerOnline: true,
@@ -612,7 +612,7 @@ async function mockApiFetch(url, options = {}) {
     const conversationId = Number(requestUrl.pathname.split('/').pop())
     if (method === 'GET') {
       return jsonResponse({
-        conversation: { id: conversationId, otherParticipantName: 'Rentify Owner', ownerOnline: true },
+        conversation: { id: conversationId, otherParticipantName: 'Rentify Staff', ownerOnline: true },
         messages: [
           { id: 1, sender: 'owner', text: 'Hello! How can I help?', createdAt: new Date().toISOString() },
           { id: 2, sender: 'customer', text: 'Is this item available?', createdAt: new Date().toISOString() },

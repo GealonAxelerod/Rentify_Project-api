@@ -364,6 +364,352 @@ public class StaffController : ControllerBase
             total
         });
     }
+
+    // ── Staff Messages & Complaints (AdminOrStaff) ────────────────────────
+
+    /// <summary>
+    /// Returns all customer direct message threads and support/complaint requests
+    /// from the database for the Staff "Messages &amp; Complaints" inbox.
+    /// GET /api/staff/messages
+    /// </summary>
+    [Authorize("AdminOrStaff")]
+    [HttpGet("messages")]
+    public async Task<IActionResult> GetMessages()
+    {
+        var staffUsers = await _context.Users.AsNoTracking()
+            .Where(u => u.LoginType == "Staff" || u.LoginType == "Admin")
+            .Select(u => new { u.UserId, u.UserName })
+            .ToListAsync();
+        var staffIds = staffUsers.Select(u => u.UserId).ToHashSet();
+        var staffNameMap = staffUsers.ToDictionary(
+            u => u.UserId,
+            u => string.IsNullOrWhiteSpace(u.UserName) ? "Rentify Staff" : u.UserName);
+
+        var customers = await _context.Customers.AsNoTracking()
+            .ToDictionaryAsync(c => c.CustomerId, c => $"{c.FirstName} {c.LastName}".Trim());
+
+        var users = await _context.Users.AsNoTracking()
+            .Select(u => new { u.UserId, u.UserName, u.Email })
+            .ToDictionaryAsync(u => u.UserId);
+
+        var threads = new List<StaffThreadDto>();
+
+        // 1. Direct customer <-> staff chat threads (SupportRequestId == null)
+        var directMessages = await _context.Messages.AsNoTracking()
+            .Where(m => m.SupportRequestId == null &&
+                        (staffIds.Contains(m.SenderId) || staffIds.Contains(m.RecipientId)))
+            .OrderBy(m => m.CreatedAt)
+            .ToListAsync();
+
+        var groupedDirect = directMessages
+            .Select(m => new
+            {
+                Message = m,
+                CustomerId = staffIds.Contains(m.SenderId) ? m.RecipientId : m.SenderId
+            })
+            .Where(x => !staffIds.Contains(x.CustomerId))
+            .GroupBy(x => x.CustomerId);
+
+        foreach (var group in groupedDirect)
+        {
+            var customerId = group.Key;
+            var msgs = group.Select(x => x.Message).OrderBy(m => m.CreatedAt).ToList();
+            if (msgs.Count == 0) continue;
+
+            var userInfo = users.GetValueOrDefault(customerId);
+            var customerName = customers.GetValueOrDefault(customerId);
+            if (string.IsNullOrWhiteSpace(customerName))
+                customerName = !string.IsNullOrWhiteSpace(userInfo?.UserName) ? userInfo.UserName : $"Customer #{customerId}";
+
+            var unreadCount = msgs.Count(m => m.SenderId == customerId && m.ReadAt == null);
+            var threadMessages = msgs.Select(m =>
+            {
+                var isStaff = staffIds.Contains(m.SenderId);
+                return new StaffThreadMessageDto
+                {
+                    Id = m.MessageId.ToString(),
+                    From = isStaff ? "staff" : "customer",
+                    SenderName = isStaff
+                        ? staffNameMap.GetValueOrDefault(m.SenderId, "Rentify Staff")
+                        : customerName,
+                    Text = m.MessageText,
+                    SentAt = m.CreatedAt
+                };
+            }).ToList();
+
+            threads.Add(new StaffThreadDto
+            {
+                Id = $"msg-{customerId}",
+                Type = "message",
+                CustomerId = customerId,
+                CustomerName = customerName,
+                CustomerEmail = userInfo?.Email ?? string.Empty,
+                Subject = "Direct Message (Customer Support)",
+                Category = "message",
+                Status = unreadCount > 0 ? "open" : "resolved",
+                CreatedAt = msgs[0].CreatedAt,
+                Messages = threadMessages
+            });
+        }
+
+        // 2. Support requests & complaints from SupportRequests table
+        var supportRequests = await _context.SupportRequests.AsNoTracking()
+            .OrderByDescending(sr => sr.CreatedAt)
+            .ToListAsync();
+
+        var supportReplies = await _context.Messages.AsNoTracking()
+            .Where(m => m.SupportRequestId != null)
+            .OrderBy(m => m.CreatedAt)
+            .ToListAsync();
+
+        var repliesByRequest = supportReplies
+            .GroupBy(m => m.SupportRequestId!.Value)
+            .ToDictionary(g => g.Key, g => g.ToList());
+
+        foreach (var sr in supportRequests)
+        {
+            var customerId = sr.UserId ?? 0;
+            var userInfo = customerId > 0 ? users.GetValueOrDefault(customerId) : null;
+            var customerName = customerId > 0 ? customers.GetValueOrDefault(customerId) : null;
+            if (string.IsNullOrWhiteSpace(customerName))
+                customerName = !string.IsNullOrWhiteSpace(userInfo?.UserName) ? userInfo.UserName : "Customer";
+
+            var threadMessages = new List<StaffThreadMessageDto>
+            {
+                new()
+                {
+                    Id = $"req-{sr.RequestId}-0",
+                    From = "customer",
+                    SenderName = customerName,
+                    Text = sr.Message,
+                    SentAt = sr.CreatedAt
+                }
+            };
+
+            if (repliesByRequest.TryGetValue(sr.RequestId, out var replies))
+            {
+                foreach (var reply in replies)
+                {
+                    var isStaff = staffIds.Contains(reply.SenderId);
+                    threadMessages.Add(new StaffThreadMessageDto
+                    {
+                        Id = reply.MessageId.ToString(),
+                        From = isStaff ? "staff" : "customer",
+                        SenderName = isStaff
+                            ? staffNameMap.GetValueOrDefault(reply.SenderId, "Rentify Staff")
+                            : customerName,
+                        Text = reply.MessageText,
+                        SentAt = reply.CreatedAt
+                    });
+                }
+            }
+
+            var normalizedStatus = string.Equals(sr.Status, "resolved", StringComparison.OrdinalIgnoreCase)
+                ? "resolved"
+                : "open";
+            var subjectLabel = string.IsNullOrWhiteSpace(sr.Category)
+                ? sr.Subject
+                : $"[{sr.Category}] {sr.Subject}";
+
+            threads.Add(new StaffThreadDto
+            {
+                Id = $"req-{sr.RequestId}",
+                Type = "support",
+                CustomerId = sr.UserId,
+                CustomerName = customerName,
+                CustomerEmail = userInfo?.Email ?? string.Empty,
+                Subject = subjectLabel,
+                Category = sr.Category,
+                Status = normalizedStatus,
+                CreatedAt = sr.CreatedAt,
+                Messages = threadMessages
+            });
+        }
+
+        var ordered = threads
+            .OrderByDescending(t => t.Messages.LastOrDefault()?.SentAt ?? t.CreatedAt)
+            .ToList();
+
+        return Ok(new { threads = ordered });
+    }
+
+    /// <summary>
+    /// Staff replies to a customer direct message thread ("msg-{customerId}") or
+    /// support request ("req-{requestId}"). Persisted to the Messages table.
+    /// POST /api/staff/messages/{threadId}/reply
+    /// </summary>
+    [Authorize("AdminOrStaff")]
+    [HttpPost("messages/{threadId}/reply")]
+    public async Task<IActionResult> ReplyToMessageThread(string threadId, [FromBody] StaffMessageReplyRequest request)
+    {
+        if (!ModelState.IsValid) return BadRequest(ModelState);
+        if (!int.TryParse(User.FindFirst("sub")?.Value, out var staffUserId))
+            return Unauthorized();
+
+        var text = request.Text.Trim();
+        if (string.IsNullOrWhiteSpace(text))
+            return BadRequest(new { error = "Reply text is required." });
+
+        var staffUser = await _context.Users.AsNoTracking()
+            .Where(u => u.UserId == staffUserId)
+            .Select(u => u.UserName)
+            .FirstOrDefaultAsync();
+        var senderName = string.IsNullOrWhiteSpace(staffUser) ? "Rentify Staff" : staffUser;
+        var now = DateTime.UtcNow;
+
+        if (threadId.StartsWith("msg-", StringComparison.OrdinalIgnoreCase) &&
+            int.TryParse(threadId[4..], out var customerId))
+        {
+            var customerExists = await _context.Users.AsNoTracking().AnyAsync(u => u.UserId == customerId);
+            if (!customerExists)
+                return NotFound(new { error = "Customer conversation not found." });
+
+            // Mark unread customer messages as read when staff replies.
+            var unread = await _context.Messages
+                .Where(m => m.SupportRequestId == null && m.SenderId == customerId && m.ReadAt == null)
+                .ToListAsync();
+            foreach (var u in unread)
+                u.ReadAt = now;
+
+            var reply = new Message
+            {
+                SenderId = staffUserId,
+                RecipientId = customerId,
+                MessageText = text,
+                CreatedAt = now
+            };
+            _context.Messages.Add(reply);
+            await _context.SaveChangesAsync();
+
+            return StatusCode(StatusCodes.Status201Created, new StaffThreadMessageDto
+            {
+                Id = reply.MessageId.ToString(),
+                From = "staff",
+                SenderName = senderName,
+                Text = reply.MessageText,
+                SentAt = reply.CreatedAt
+            });
+        }
+
+        if (threadId.StartsWith("req-", StringComparison.OrdinalIgnoreCase) &&
+            int.TryParse(threadId[4..], out var requestId))
+        {
+            var sr = await _context.SupportRequests.FirstOrDefaultAsync(r => r.RequestId == requestId);
+            if (sr == null)
+                return NotFound(new { error = "Support request not found." });
+
+            var reply = new Message
+            {
+                SenderId = staffUserId,
+                RecipientId = sr.UserId ?? staffUserId,
+                SupportRequestId = sr.RequestId,
+                MessageText = text,
+                CreatedAt = now
+            };
+            _context.Messages.Add(reply);
+            await _context.SaveChangesAsync();
+
+            return StatusCode(StatusCodes.Status201Created, new StaffThreadMessageDto
+            {
+                Id = reply.MessageId.ToString(),
+                From = "staff",
+                SenderName = senderName,
+                Text = reply.MessageText,
+                SentAt = reply.CreatedAt
+            });
+        }
+
+        return BadRequest(new { error = "Invalid thread identifier." });
+    }
+
+    /// <summary>
+    /// Updates the status ("open" or "resolved") of a customer message thread or support request.
+    /// PATCH /api/staff/messages/{threadId}/status
+    /// </summary>
+    [Authorize("AdminOrStaff")]
+    [HttpPatch("messages/{threadId}/status")]
+    public async Task<IActionResult> UpdateMessageThreadStatus(string threadId, [FromBody] StaffThreadStatusRequest request)
+    {
+        if (!ModelState.IsValid) return BadRequest(ModelState);
+        var normalized = request.Status.Trim().ToLowerInvariant();
+        if (normalized != "open" && normalized != "resolved")
+            return BadRequest(new { error = "Status must be 'open' or 'resolved'." });
+
+        if (threadId.StartsWith("req-", StringComparison.OrdinalIgnoreCase) &&
+            int.TryParse(threadId[4..], out var requestId))
+        {
+            var sr = await _context.SupportRequests.FirstOrDefaultAsync(r => r.RequestId == requestId);
+            if (sr == null)
+                return NotFound(new { error = "Support request not found." });
+
+            sr.Status = normalized;
+            await _context.SaveChangesAsync();
+            return Ok(new { id = threadId, status = normalized });
+        }
+
+        if (threadId.StartsWith("msg-", StringComparison.OrdinalIgnoreCase) &&
+            int.TryParse(threadId[4..], out var customerId))
+        {
+            var msgs = await _context.Messages
+                .Where(m => m.SupportRequestId == null && m.SenderId == customerId)
+                .OrderByDescending(m => m.CreatedAt)
+                .ToListAsync();
+            if (msgs.Count == 0)
+                return NotFound(new { error = "Customer conversation not found." });
+
+            if (normalized == "resolved")
+            {
+                var now = DateTime.UtcNow;
+                foreach (var m in msgs.Where(m => m.ReadAt == null))
+                    m.ReadAt = now;
+            }
+            else
+            {
+                msgs[0].ReadAt = null;
+            }
+
+            await _context.SaveChangesAsync();
+            return Ok(new { id = threadId, status = normalized });
+        }
+
+        return BadRequest(new { error = "Invalid thread identifier." });
+    }
+}
+
+public class StaffThreadDto
+{
+    public string Id { get; set; } = string.Empty;
+    public string Type { get; set; } = string.Empty;
+    public int? CustomerId { get; set; }
+    public string CustomerName { get; set; } = string.Empty;
+    public string CustomerEmail { get; set; } = string.Empty;
+    public string Subject { get; set; } = string.Empty;
+    public string Category { get; set; } = string.Empty;
+    public string Status { get; set; } = "open";
+    public DateTime CreatedAt { get; set; }
+    public List<StaffThreadMessageDto> Messages { get; set; } = new();
+}
+
+public class StaffThreadMessageDto
+{
+    public string Id { get; set; } = string.Empty;
+    public string From { get; set; } = string.Empty;
+    public string SenderName { get; set; } = string.Empty;
+    public string Text { get; set; } = string.Empty;
+    public DateTime SentAt { get; set; }
+}
+
+public class StaffMessageReplyRequest
+{
+    [System.ComponentModel.DataAnnotations.Required]
+    [System.ComponentModel.DataAnnotations.StringLength(4000, MinimumLength = 1)]
+    public string Text { get; set; } = string.Empty;
+}
+
+public class StaffThreadStatusRequest
+{
+    [System.ComponentModel.DataAnnotations.Required]
+    public string Status { get; set; } = string.Empty;
 }
 
 public class StaffAssistedBookingRequest

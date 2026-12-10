@@ -168,6 +168,11 @@ public class AppDbContext : DbContext
                   .WithMany(u => u.ReceivedMessages)
                   .HasForeignKey(m => m.RecipientId)
                   .OnDelete(DeleteBehavior.Restrict); // Sender→Message already cascades; recipient path must be Restrict
+            entity.HasOne(m => m.SupportRequest)
+                  .WithMany()
+                  .HasForeignKey(m => m.SupportRequestId)
+                  .OnDelete(DeleteBehavior.Restrict)
+                  .IsRequired(false);
         });
         #endregion
 

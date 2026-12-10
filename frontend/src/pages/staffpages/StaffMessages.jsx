@@ -9,6 +9,8 @@ import {
   Clock,
 } from 'lucide-react'
 import { useApp } from '../../contexts/AppContext'
+import { apiFetch, isDemoMode } from '../../lib/api'
+import { getApiErrorMessage } from '../../lib/apiErrors'
 import {
   getStaffComplaintThreads,
   replyToComplaint,
@@ -51,9 +53,19 @@ export default function StaffMessages() {
   const [sending, setSending] = useState(null)
   const [error, setError] = useState('')
 
-  const loadThreads = useCallback(() => {
+  const loadThreads = useCallback(async () => {
     try {
-      setThreads(getStaffComplaintThreads())
+      if (isDemoMode) {
+        setThreads(getStaffComplaintThreads())
+        return
+      }
+      const res = await apiFetch('/api/staff/messages')
+      if (!res.ok) {
+        throw new Error(await getApiErrorMessage(res, 'Could not load the staff inbox'))
+      }
+      const data = await res.json()
+      setThreads(Array.isArray(data.threads) ? data.threads : [])
+      setError('')
     } catch (err) {
       setError(err.message || 'Could not load the staff inbox')
     }
@@ -64,7 +76,17 @@ export default function StaffMessages() {
     const handleUpdated = () => loadThreads()
     window.addEventListener('storage', handleUpdated)
     window.addEventListener('rentify:staff-messages-updated', handleUpdated)
+    if (isDemoMode) {
+      return () => {
+        window.removeEventListener('storage', handleUpdated)
+        window.removeEventListener('rentify:staff-messages-updated', handleUpdated)
+      }
+    }
+    const timer = window.setInterval(loadThreads, 5000)
+    window.addEventListener('focus', handleUpdated)
     return () => {
+      window.clearInterval(timer)
+      window.removeEventListener('focus', handleUpdated)
       window.removeEventListener('storage', handleUpdated)
       window.removeEventListener('rentify:staff-messages-updated', handleUpdated)
     }
@@ -89,15 +111,26 @@ export default function StaffMessages() {
   const visible = threads.filter(thread => activeTab === 'all' || thread.status === activeTab)
   const selected = threads.find(thread => thread.id === selectedId) || null
 
-  function sendReply(thread) {
+  async function sendReply(thread) {
     const text = (drafts[thread.id] || '').trim()
     if (!text) return
     setSending(thread.id)
     setError('')
     try {
-      replyToComplaint(thread.id, text, user?.name || 'Rentify Staff')
+      if (isDemoMode) {
+        replyToComplaint(thread.id, text, user?.name || 'Rentify Staff')
+      } else {
+        const res = await apiFetch(`/api/staff/messages/${encodeURIComponent(thread.id)}/reply`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ text }),
+        })
+        if (!res.ok) {
+          throw new Error(await getApiErrorMessage(res, 'Unable to send this reply'))
+        }
+      }
       setDrafts(previous => ({ ...previous, [thread.id]: '' }))
-      loadThreads()
+      await loadThreads()
       addNotification({
         type: 'staff_complaint_reply',
         customerId: thread.customerEmail,
@@ -111,12 +144,23 @@ export default function StaffMessages() {
     }
   }
 
-  function setStatus(thread, status) {
+  async function setStatus(thread, status) {
     setError('')
     try {
-      if (status === 'resolved') resolveComplaint(thread.id)
-      else reopenComplaint(thread.id)
-      loadThreads()
+      if (isDemoMode) {
+        if (status === 'resolved') resolveComplaint(thread.id)
+        else reopenComplaint(thread.id)
+      } else {
+        const res = await apiFetch(`/api/staff/messages/${encodeURIComponent(thread.id)}/status`, {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ status }),
+        })
+        if (!res.ok) {
+          throw new Error(await getApiErrorMessage(res, 'Unable to update this complaint'))
+        }
+      }
+      await loadThreads()
     } catch (err) {
       setError(err.message || 'Unable to update this complaint')
     }

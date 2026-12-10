@@ -2,6 +2,8 @@ import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { ChevronLeft, LifeBuoy, MessageSquare, Phone, Mail, FileText, ChevronDown, ChevronUp, SendHorizonal, CheckCircle2 } from 'lucide-react';
 import { useApp } from '../../contexts/AppContext';
+import { apiFetch, isDemoMode } from '../../lib/api';
+import { getApiErrorMessage } from '../../lib/apiErrors';
 import { createCustomerComplaint } from '../../lib/staffMessages';
 
 export default function HelpSupport() {
@@ -13,18 +15,37 @@ export default function HelpSupport() {
   const [sent, setSent] = useState(false);
   const [error, setError] = useState('');
 
-  const fileComplaint = (event) => {
+  const fileComplaint = async (event) => {
     event.preventDefault();
+    if (!message.trim()) {
+      setError('Please write a short message so the staff team can help.');
+      return;
+    }
     setSending(true);
     setError('');
     setSent(false);
     try {
-      createCustomerComplaint({
-        customerName: user?.name || '',
-        customerEmail: user?.email || '',
-        subject: subject || 'Customer complaint',
-        message,
-      });
+      if (isDemoMode) {
+        createCustomerComplaint({
+          customerName: user?.name || '',
+          customerEmail: user?.email || '',
+          subject: subject || 'Customer complaint',
+          message,
+        });
+      } else {
+        const response = await apiFetch('/api/support/requests', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            category: 'other',
+            subject: (subject || 'Customer complaint').trim(),
+            message: message.trim(),
+          }),
+        });
+        if (!response.ok) {
+          throw new Error(await getApiErrorMessage(response, 'Could not send your message to the staff team.'));
+        }
+      }
       setSubject('');
       setMessage('');
       setSent(true);
